@@ -9,3 +9,5 @@
 *.txt
 #  ../StickerSmash/
 *.mpeg
+!.gitignore
+!requirement.txt

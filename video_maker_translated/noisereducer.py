@@ -4,6 +4,8 @@ import tempfile
 from pathlib import Path
 import noisereduce as nr
 from scipy.io import wavfile
+from pydub import AudioSegment
+import numpy as np
 
 def reduce_noise_in_audio(input_file_path: str, output_file_path: str):
     """
@@ -68,5 +70,13 @@ def reduce_noise_in_audio(input_file_path: str, output_file_path: str):
 
 if __name__ == "__main__":
     # Example usage:
-    reduce_noise_in_audio("musicback.ogg", "clean_output.mp3")
+    audio_segment = AudioSegment(
+        final_cleaned_audio.astype(np.int16).tobytes(), 
+        frame_rate=rate,
+        sample_width=2, 
+        channels=1 if not is_stereo else 2
+    )
+    audio_segment.export("converted.mp3", format="mp3")
+
+    reduce_noise_in_audio("converted.mp3", "clean_output.mp3")
     print("Noise reducer script ready. Call reduce_noise_in_audio() to use.")
