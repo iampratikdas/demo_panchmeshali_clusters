@@ -13,6 +13,7 @@ import {
   getStoredRole,
   setStoredRole,
 } from "@/lib/auth/role-service";
+import { subscribeSharedStore } from "@/lib/mock/shared-store";
 import { getWaiterService } from "@/lib/services/waiter-service";
 import type { AppRole } from "@/types/role";
 import type {
@@ -41,13 +42,25 @@ export function WaiterLayout({ children }: WaiterLayoutProps) {
   );
   const [notifications, setNotifications] = useState<WaiterNotification[]>([]);
 
-  // Ensure role is selected before entering /waiter routes
+  const loadSnapshot = useCallback(async () => {
+    const data = await waiterService.getDashboardSnapshot();
+    setSnapshot(data);
+    setNotifications((prev) =>
+      prev.length > 0 ? prev : data.notifications
+    );
+  }, [waiterService]);
+
+  // Enforce waiter role & cross-role shared store updates
   useEffect(() => {
     if (status !== "authenticated") return;
     let active = true;
 
     const verifyRoleAndLoad = async () => {
       const storedRole = getStoredRole();
+      if (storedRole === "manager") {
+        router.replace("/manager");
+        return;
+      }
       if (!storedRole || storedRole !== "waiter") {
         router.replace("/dashboard");
         return;
@@ -55,19 +68,20 @@ export function WaiterLayout({ children }: WaiterLayoutProps) {
 
       if (!active) return;
       setRoleChecked(true);
-
-      const data = await waiterService.getDashboardSnapshot();
-      if (!active) return;
-      setSnapshot(data);
-      setNotifications(data.notifications);
+      await loadSnapshot();
     };
 
     void verifyRoleAndLoad();
 
+    const unsubscribe = subscribeSharedStore(() => {
+      void loadSnapshot();
+    });
+
     return () => {
       active = false;
+      unsubscribe();
     };
-  }, [status, router, waiterService]);
+  }, [status, router, loadSnapshot]);
 
   const handleMarkNotificationRead = useCallback((id: string) => {
     setNotifications((prev) =>
@@ -138,6 +152,7 @@ export function WaiterLayout({ children }: WaiterLayoutProps) {
         initialRole="waiter"
         userName={user?.name ?? snapshot.waiter.name}
         onConfirmRole={handleConfirmRole}
+        onClose={() => setRoleModalOpen(false)}
       />
     </div>
   );

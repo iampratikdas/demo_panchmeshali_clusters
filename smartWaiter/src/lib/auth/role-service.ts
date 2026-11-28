@@ -18,12 +18,12 @@ export const ROLE_OPTIONS: RoleOption[] = [
   {
     id: "manager",
     title: "Manager",
-    subtitle: "Kitchen & Shift Control",
+    subtitle: "Kitchen, Menu & Operations",
     description:
-      "Review incoming floor tickets, adjust dish availability, and monitor restaurant service metrics.",
-    available: false,
-    badge: "Coming Soon",
-    defaultRoute: "/dashboard",
+      "Manage food menus, festivals & events, waiter shift schedules, dining customers, order discounts, and WhatsApp broadcasts.",
+    available: true,
+    badge: "Active",
+    defaultRoute: "/manager",
   },
   {
     id: "customer",
@@ -76,9 +76,7 @@ export function clearStoredRole(): void {
 }
 
 export function getRoleOption(role: AppRole): RoleOption {
-  return (
-    ROLE_OPTIONS.find((opt) => opt.id === role) ?? ROLE_OPTIONS[0]
-  );
+  return ROLE_OPTIONS.find((opt) => opt.id === role) ?? ROLE_OPTIONS[0];
 }
 
 export function getRoleRoute(role: AppRole): string {

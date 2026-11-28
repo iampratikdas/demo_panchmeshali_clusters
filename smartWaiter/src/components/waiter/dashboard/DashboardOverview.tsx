@@ -1,8 +1,10 @@
 "use client";
 
 import React from "react";
+import Image from "next/image";
+import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
-import { Clock, MapPin, Sparkles } from "lucide-react";
+import { ArrowRight, Clock, MapPin, Sparkles } from "lucide-react";
 import { QuickActions } from "@/components/waiter/dashboard/QuickActions";
 import { OrderSummary } from "@/components/waiter/dashboard/OrderSummary";
 import { RecentOrders } from "@/components/waiter/dashboard/RecentOrders";
@@ -80,6 +82,62 @@ export function DashboardOverview({ snapshot }: DashboardOverviewProps) {
       <OrderSummary stats={stats} />
 
       <TrendingFood currencySymbol={restaurant.currencySymbol} />
+
+      {snapshot.activeEvents.length > 0 && (
+        <section
+          aria-label="Active restaurant events"
+          className="space-y-4 rounded-3xl border border-[var(--sw-border-gold)] bg-[var(--sw-surface-elevated)] p-5 sm:p-6"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-amber-orange-500">
+                Active Festival Menu
+              </span>
+              <h2 className="mt-0.5 font-display text-2xl font-semibold text-[var(--sw-text)]">
+                {snapshot.activeEvents[0].eventName}
+              </h2>
+            </div>
+            <Link
+              href="/waiter/specials"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-orange-500 hover:underline"
+            >
+              <span>Explore Festival Specials</span>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {snapshot.activeEvents[0].items.slice(0, 4).map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center gap-3 rounded-2xl border border-[var(--sw-border)] bg-[var(--sw-surface)] p-3"
+              >
+                <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-[var(--sw-border)]">
+                  <Image
+                    src={item.image}
+                    alt={item.name}
+                    fill
+                    sizes="56px"
+                    className="object-cover"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-[var(--sw-text)]">
+                    {item.name}
+                  </p>
+                  <p className="text-[11px] text-[var(--sw-text-muted)]">
+                    {item.category}
+                  </p>
+                  <p className="mt-0.5 font-mono text-xs font-bold text-amber-orange-500">
+                    {restaurant.currencySymbol}
+                    {item.price}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <SmartSuggestions
         combinations={snapshot.popularCombinations}

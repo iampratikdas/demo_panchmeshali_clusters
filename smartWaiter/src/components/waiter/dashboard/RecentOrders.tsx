@@ -105,6 +105,11 @@ export function RecentOrders({ orders, currencySymbol }: RecentOrdersProps) {
                     Note: {order.guestNotes}
                   </p>
                 )}
+                {order.discountAppliedLabel && (
+                  <p className="mt-1 text-[11px] font-semibold text-emerald-500">
+                    {order.discountAppliedLabel}
+                  </p>
+                )}
 
                 <div className="mt-3 flex items-center justify-between border-t border-[var(--sw-border)] pt-2.5 text-xs text-[var(--sw-text-muted)]">
                   <span>{order.itemsCount} items</span>
@@ -155,6 +160,11 @@ export function RecentOrders({ orders, currencySymbol }: RecentOrdersProps) {
                         {order.guestNotes && (
                           <p className="mt-0.5 text-xs text-[var(--sw-text-muted)]">
                             {order.guestNotes}
+                          </p>
+                        )}
+                        {order.discountAppliedLabel && (
+                          <p className="mt-0.5 text-[11px] font-semibold text-emerald-500">
+                            {order.discountAppliedLabel}
                           </p>
                         )}
                       </td>

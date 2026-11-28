@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ArrowRight,
@@ -11,11 +11,9 @@ import {
   Sparkles,
   UserCheck,
   UtensilsCrossed,
+  X,
 } from "lucide-react";
-import {
-  DEFAULT_ROLE,
-  ROLE_OPTIONS,
-} from "@/lib/auth/role-service";
+import { DEFAULT_ROLE, ROLE_OPTIONS } from "@/lib/auth/role-service";
 import { Button } from "@/components/ui/Button";
 import type { AppRole } from "@/types/role";
 
@@ -24,6 +22,7 @@ interface RoleSelectionModalProps {
   initialRole?: AppRole;
   userName?: string;
   onConfirmRole: (role: AppRole) => void;
+  onClose?: () => void;
 }
 
 const ROLE_ICONS: Record<AppRole, React.ComponentType<{ className?: string }>> = {
@@ -37,10 +36,20 @@ export function RoleSelectionModal({
   initialRole = DEFAULT_ROLE,
   userName,
   onConfirmRole,
+  onClose,
 }: RoleSelectionModalProps) {
   const prefersReduced = useReducedMotion();
   const [selectedRole, setSelectedRole] = useState<AppRole>(initialRole);
   const [comingSoonNotice, setComingSoonNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen || !onClose) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, [isOpen, onClose]);
 
   const selectedOption =
     ROLE_OPTIONS.find((item) => item.id === selectedRole) ?? ROLE_OPTIONS[0];
@@ -50,7 +59,7 @@ export function RoleSelectionModal({
     const option = ROLE_OPTIONS.find((item) => item.id === role);
     if (option && !option.available) {
       setComingSoonNotice(
-        `${option.title} Portal is coming soon. Please select Waiter to continue to the active floor workspace.`
+        `${option.title} Portal is coming soon. Please select Waiter or Manager to continue.`
       );
     } else {
       setComingSoonNotice(null);
@@ -60,7 +69,7 @@ export function RoleSelectionModal({
   const handleContinue = () => {
     if (!selectedOption.available) {
       setComingSoonNotice(
-        `${selectedOption.title} experience is currently under development (Coming Soon). Select Waiter to proceed.`
+        `${selectedOption.title} experience is currently under development (Coming Soon). Select Waiter or Manager to proceed.`
       );
       return;
     }
@@ -80,6 +89,7 @@ export function RoleSelectionModal({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            onClick={onClose}
             className="absolute inset-0 bg-charcoal-950/85 backdrop-blur-md"
           />
 
@@ -96,7 +106,7 @@ export function RoleSelectionModal({
                 : { opacity: 0, scale: 0.96, y: 12 }
             }
             transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-            className="relative z-10 w-full max-w-xl overflow-hidden rounded-[28px] border border-[var(--sw-border-gold)] bg-[var(--sw-surface-elevated)] p-6 shadow-[var(--sw-shadow)] sm:p-8"
+            className="relative z-10 max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-[28px] border border-[var(--sw-border-gold)] bg-[var(--sw-surface-elevated)] p-6 shadow-[var(--sw-shadow)] sm:p-8"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -111,10 +121,21 @@ export function RoleSelectionModal({
                   {userName ? `Welcome, ${userName}` : "Choose Your Workspace"}
                 </h2>
                 <p className="mt-1.5 text-sm text-[var(--sw-text-muted)]">
-                  Pick your active role for this session. Waiter is ready and
-                  selected by default.
+                  Choose between the Waiter Floor App and Manager Operations
+                  Portal. Waiter is selected by default.
                 </p>
               </div>
+
+              {onClose && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close role switcher"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--sw-border)] text-[var(--sw-text-muted)] transition-colors hover:border-[var(--sw-border-gold)] hover:text-[var(--sw-text)] cursor-pointer"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              )}
             </div>
 
             <div
@@ -219,7 +240,7 @@ export function RoleSelectionModal({
               >
                 <span>
                   {selectedOption.available
-                    ? "Continue as Waiter"
+                    ? `Continue as ${selectedOption.title}`
                     : "Coming Soon"}
                 </span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />

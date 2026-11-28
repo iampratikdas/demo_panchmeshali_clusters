@@ -124,9 +124,24 @@ export interface WaiterOrderRecord {
   tableNumber: string;
   itemsCount: number;
   totalAmount: number;
+  discountAppliedLabel?: string;
   submittedAt: string;
   status: OrderStatus;
   guestNotes?: string;
+}
+
+export interface ActiveEventMenuHighlight {
+  eventId: string;
+  eventName: string;
+  eventType: string;
+  items: {
+    id: string;
+    name: string;
+    category: string;
+    price: number;
+    dietary: DietaryType;
+    image: string;
+  }[];
 }
 
 export interface WaiterDashboardSnapshot {
@@ -135,6 +150,7 @@ export interface WaiterDashboardSnapshot {
   notifications: WaiterNotification[];
   stats: OrderSummaryStats;
   recentOrders: WaiterOrderRecord[];
+  activeEvents: ActiveEventMenuHighlight[];
   popularCombinations: PopularCombination[];
   frequentlyOrderedTogether: FrequentlyOrderedPair[];
   recommendedAddons: RecommendedAddon[];

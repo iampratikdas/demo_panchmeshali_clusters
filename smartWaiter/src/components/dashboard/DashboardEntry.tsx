@@ -31,9 +31,9 @@ export function DashboardEntry() {
     const checkRole = () => {
       if (!active) return;
       const stored = getStoredRole();
-      if (stored === "waiter") {
-        setResolvedRole("waiter");
-        router.replace("/waiter");
+      if (stored === "waiter" || stored === "manager") {
+        setResolvedRole(stored);
+        router.replace(getRoleRoute(stored));
         return;
       }
       setResolvedRole(stored);
@@ -49,8 +49,9 @@ export function DashboardEntry() {
   const handleConfirmRole = (role: AppRole) => {
     setStoredRole(role);
     setResolvedRole(role);
-    if (role === "waiter") {
-      router.push(getRoleRoute(role));
+    const option = getRoleOption(role);
+    if (option.available) {
+      router.push(option.defaultRoute);
     }
   };
 
@@ -62,7 +63,8 @@ export function DashboardEntry() {
   if (
     status !== "authenticated" ||
     resolvedRole === undefined ||
-    resolvedRole === "waiter"
+    resolvedRole === "waiter" ||
+    resolvedRole === "manager"
   ) {
     return (
       <div className="relative flex min-h-dvh flex-col items-center justify-center px-6 text-center">
@@ -75,7 +77,9 @@ export function DashboardEntry() {
           <p className="text-sm font-medium text-[var(--sw-text)]">
             {resolvedRole === "waiter"
               ? "Opening Waiter Dashboard..."
-              : "Verifying your shift session..."}
+              : resolvedRole === "manager"
+                ? "Opening Manager Portal..."
+                : "Verifying your shift session..."}
           </p>
         </div>
       </div>
@@ -107,8 +111,8 @@ export function DashboardEntry() {
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-[var(--sw-text-muted)]">
               This role interface is reserved for upcoming development phases.
-              Switch to the Waiter workspace to explore the live floor
-              dashboard.
+              Switch to the Waiter or Manager workspace to explore the active
+              application.
             </p>
             <div className="mt-6 flex justify-center">
               <Button variant="primary" size="md" onClick={handleResetRole}>

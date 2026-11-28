@@ -36,7 +36,11 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 const PUBLIC_GUEST_ROUTES = new Set(["/", "/login"]);
 
 function isProtectedRoute(pathname: string): boolean {
-  return pathname === "/dashboard" || pathname.startsWith("/waiter");
+  return (
+    pathname === "/dashboard" ||
+    pathname.startsWith("/waiter") ||
+    pathname.startsWith("/manager")
+  );
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
