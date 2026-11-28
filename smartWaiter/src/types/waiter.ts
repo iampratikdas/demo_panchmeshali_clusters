@@ -7,7 +7,9 @@ export type OrderStatus =
   | "Accepted"
   | "Preparing"
   | "Ready"
-  | "Served";
+  | "Served"
+  | "Completed"
+  | "Cancelled";
 
 export type CustomerPreferenceId =
   | "vegetarian"

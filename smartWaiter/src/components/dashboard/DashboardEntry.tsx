@@ -31,7 +31,11 @@ export function DashboardEntry() {
     const checkRole = () => {
       if (!active) return;
       const stored = getStoredRole();
-      if (stored === "waiter" || stored === "manager") {
+      if (
+        stored === "waiter" ||
+        stored === "manager" ||
+        stored === "customer"
+      ) {
         setResolvedRole(stored);
         router.replace(getRoleRoute(stored));
         return;
@@ -64,7 +68,8 @@ export function DashboardEntry() {
     status !== "authenticated" ||
     resolvedRole === undefined ||
     resolvedRole === "waiter" ||
-    resolvedRole === "manager"
+    resolvedRole === "manager" ||
+    resolvedRole === "customer"
   ) {
     return (
       <div className="relative flex min-h-dvh flex-col items-center justify-center px-6 text-center">
@@ -79,7 +84,9 @@ export function DashboardEntry() {
               ? "Opening Waiter Dashboard..."
               : resolvedRole === "manager"
                 ? "Opening Manager Portal..."
-                : "Verifying your shift session..."}
+                : resolvedRole === "customer"
+                  ? "Opening Customer Dining Experience..."
+                  : "Verifying your shift session..."}
           </p>
         </div>
       </div>

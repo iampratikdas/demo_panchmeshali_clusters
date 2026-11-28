@@ -115,4 +115,87 @@ export const API_ENDPOINTS = {
         `/manager/tables/overview?branchId=${branchId}`,
     },
   },
+  restaurants: {
+    list: "/restaurants",
+    nearby: (latitude: number, longitude: number) =>
+      `/restaurants/nearby?latitude=${latitude}&longitude=${longitude}`,
+    detail: (restaurantId: string) => `/restaurants/${restaurantId}`,
+    branches: (restaurantId: string) =>
+      `/restaurants/${restaurantId}/branches`,
+    branchDetail: (branchId: string) => `/branches/${branchId}`,
+  },
+  customer: {
+    menu: {
+      list: (branchId: string) => `/customer/menu?branchId=${branchId}`,
+      categories: (branchId: string) =>
+        `/customer/menu/categories?branchId=${branchId}`,
+      detail: (foodId: string, branchId: string) =>
+        `/customer/menu/${foodId}?branchId=${branchId}`,
+      trending: (branchId: string, period: "today" | "week" | "month") =>
+        `/customer/menu/trending?branchId=${branchId}&period=${period}`,
+      recommendations: (branchId: string) =>
+        `/customer/menu/recommendations?branchId=${branchId}`,
+      addons: (foodId: string, branchId: string) =>
+        `/customer/menu/${foodId}/addons?branchId=${branchId}`,
+    },
+    events: {
+      list: (branchId: string) => `/customer/events?branchId=${branchId}`,
+      detail: (eventId: string) => `/customer/events/${eventId}`,
+      menu: (eventId: string) => `/customer/events/${eventId}/menu`,
+    },
+    cart: {
+      get: (branchId: string) => `/customer/cart?branchId=${branchId}`,
+      addItem: "/customer/cart/items",
+      updateItem: (itemId: string) => `/customer/cart/items/${itemId}`,
+      removeItem: (itemId: string) => `/customer/cart/items/${itemId}`,
+    },
+    orders: {
+      create: "/customer/orders",
+      list: "/customer/orders",
+      active: "/customer/orders/active",
+      detail: (orderId: string) => `/customer/orders/${orderId}`,
+      cancel: (orderId: string) => `/customer/orders/${orderId}/cancel`,
+      reorder: (orderId: string) => `/customer/orders/${orderId}/reorder`,
+    },
+    ai: {
+      chat: "/customer/ai/chat",
+      transcribe: "/customer/ai/voice/transcribe",
+      synthesize: "/customer/ai/voice/synthesize",
+      conversations: "/customer/ai/conversations",
+      conversationDetail: (conversationId: string) =>
+        `/customer/ai/conversations/${conversationId}`,
+    },
+    reviews: {
+      list: (foodId?: string) =>
+        foodId ? `/customer/reviews?foodId=${foodId}` : "/customer/reviews",
+      create: "/customer/reviews",
+      update: (reviewId: string) => `/customer/reviews/${reviewId}`,
+    },
+    complaints: {
+      list: "/customer/complaints",
+      create: "/customer/complaints",
+      detail: (complaintId: string) => `/customer/complaints/${complaintId}`,
+    },
+    payments: {
+      forOrder: (orderId: string) => `/customer/orders/${orderId}/payment`,
+      createIntent: (orderId: string) =>
+        `/customer/orders/${orderId}/payment-intent`,
+      confirm: (paymentId: string) => `/customer/payments/${paymentId}/confirm`,
+      detail: (paymentId: string) => `/customer/payments/${paymentId}`,
+      receipt: (paymentId: string) => `/customer/payments/${paymentId}/receipt`,
+    },
+    vouchers: {
+      list: (branchId: string) => `/customer/vouchers?branchId=${branchId}`,
+      validate: "/customer/vouchers/validate",
+      applyToOrder: (orderId: string) =>
+        `/customer/orders/${orderId}/apply-voucher`,
+      removeFromOrder: (orderId: string) =>
+        `/customer/orders/${orderId}/voucher`,
+    },
+    profile: {
+      get: "/customer/profile",
+      update: "/customer/profile",
+      preferences: "/customer/profile/preferences",
+    },
+  },
 } as const;

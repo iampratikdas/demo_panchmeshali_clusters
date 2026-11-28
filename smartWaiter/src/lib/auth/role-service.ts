@@ -30,10 +30,10 @@ export const ROLE_OPTIONS: RoleOption[] = [
     title: "Customer",
     subtitle: "Self-Service Dining",
     description:
-      "Explore curated menus tableside, customize dietary preferences, and track order progress.",
-    available: false,
-    badge: "Coming Soon",
-    defaultRoute: "/dashboard",
+      "Discover nearby branches, browse live menus & festivals, customize orders, chat with the AI food assistant, and pay seamlessly.",
+    available: true,
+    badge: "Active",
+    defaultRoute: "/customer",
   },
 ];
 

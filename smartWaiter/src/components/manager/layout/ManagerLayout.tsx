@@ -65,6 +65,10 @@ function ManagerShell({ children }: { children: React.ReactNode }) {
         router.replace("/waiter");
         return;
       }
+      if (storedRole === "customer") {
+        router.replace("/customer");
+        return;
+      }
       if (storedRole !== "manager") {
         router.replace("/dashboard");
         return;

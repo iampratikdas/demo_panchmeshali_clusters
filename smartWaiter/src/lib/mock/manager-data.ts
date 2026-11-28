@@ -1,3 +1,15 @@
+import {
+  EXTRA_CUSTOMER_BRANCHES,
+  EXTRA_CUSTOMER_TABLES,
+  INITIAL_AI_CONVERSATION,
+  INITIAL_CUSTOMER_COMPLAINTS,
+  INITIAL_CUSTOMER_PAST_ORDER,
+  INITIAL_CUSTOMER_PAYMENTS,
+  INITIAL_CUSTOMER_SELF_PROFILE,
+  INITIAL_CUSTOMER_VOUCHERS,
+  INITIAL_DISCOVERY_RESTAURANTS,
+  INITIAL_FOOD_REVIEWS,
+} from "@/lib/mock/customer-data";
 import type {
   BranchFoodOverride,
   CustomerProfile,
@@ -1665,14 +1677,24 @@ export const INITIAL_MANAGER_NOTIFICATIONS: ManagerNotification[] = [
 
 export function createInitialSharedPocState(): SharedPocState {
   return {
-    version: 2,
+    version: 3,
     restaurant: { ...INITIAL_RESTAURANT_DETAILS },
+    restaurants: INITIAL_DISCOVERY_RESTAURANTS.map((r) => ({
+      ...r,
+      branchIds: [...r.branchIds],
+    })),
     manager: {
       ...INITIAL_MANAGER_PROFILE,
       authorizedBranchIds: [...INITIAL_MANAGER_PROFILE.authorizedBranchIds],
     },
-    branches: INITIAL_BRANCHES.map((b) => ({ ...b })),
-    tables: INITIAL_TABLES.map((t) => ({ ...t })),
+    branches: [
+      ...INITIAL_BRANCHES.map((b) => ({ ...b })),
+      ...EXTRA_CUSTOMER_BRANCHES.map((b) => ({ ...b })),
+    ],
+    tables: [
+      ...INITIAL_TABLES.map((t) => ({ ...t })),
+      ...EXTRA_CUSTOMER_TABLES.map((t) => ({ ...t })),
+    ],
     foodItems: INITIAL_FOOD_ITEMS.map((item) => ({
       ...item,
       ingredients: [...item.ingredients],
@@ -1687,13 +1709,37 @@ export function createInitialSharedPocState(): SharedPocState {
       ...c,
       branchVisits: c.branchVisits.map((bv) => ({ ...bv })),
     })),
-    orders: INITIAL_ORDERS.map((o) => ({
-      ...o,
-      items: o.items.map((i) => ({ ...i })),
-      discounts: o.discounts.map((d) => ({ ...d })),
-    })),
+    orders: [
+      ...INITIAL_ORDERS.map((o) => ({
+        ...o,
+        items: o.items.map((i) => ({ ...i })),
+        discounts: o.discounts.map((d) => ({ ...d })),
+      })),
+      {
+        ...INITIAL_CUSTOMER_PAST_ORDER,
+        items: INITIAL_CUSTOMER_PAST_ORDER.items.map((i) => ({ ...i })),
+        discounts: [],
+      },
+    ],
     whatsappCampaigns: INITIAL_WHATSAPP_CAMPAIGNS.map((c) => ({ ...c })),
     activities: INITIAL_MANAGER_ACTIVITIES.map((a) => ({ ...a })),
     notifications: INITIAL_MANAGER_NOTIFICATIONS.map((n) => ({ ...n })),
+    vouchers: INITIAL_CUSTOMER_VOUCHERS.map((v) => ({
+      ...v,
+      applicableBranchIds: [...v.applicableBranchIds],
+      applicableCategories: [...v.applicableCategories],
+      applicableEventIds: [...v.applicableEventIds],
+    })),
+    foodReviews: INITIAL_FOOD_REVIEWS.map((r) => ({ ...r })),
+    customerComplaints: INITIAL_CUSTOMER_COMPLAINTS.map((c) => ({ ...c })),
+    customerPayments: INITIAL_CUSTOMER_PAYMENTS.map((p) => ({ ...p })),
+    customerProfileData: {
+      ...INITIAL_CUSTOMER_SELF_PROFILE,
+      favoriteCategories: [...INITIAL_CUSTOMER_SELF_PROFILE.favoriteCategories],
+      favoriteFoodIds: [...INITIAL_CUSTOMER_SELF_PROFILE.favoriteFoodIds],
+      voluntaryAllergies: [...INITIAL_CUSTOMER_SELF_PROFILE.voluntaryAllergies],
+    },
+    customerCarts: {},
+    aiConversations: INITIAL_AI_CONVERSATION.map((m) => ({ ...m })),
   };
 }

@@ -211,11 +211,15 @@ export function ActiveOrdersManager() {
               <ManagerStatusBadge
                 label={order.status}
                 tone={
-                  order.status === "Ready"
+                  order.status === "Ready" ||
+                  order.status === "Served" ||
+                  order.status === "Completed"
                     ? "success"
                     : order.status === "Preparing"
                       ? "gold"
-                      : "warning"
+                      : order.status === "Cancelled"
+                        ? "danger"
+                        : "warning"
                 }
               />
             </div>
@@ -329,6 +333,8 @@ export function ActiveOrdersManager() {
                       <option value="Preparing">Preparing</option>
                       <option value="Ready">Ready</option>
                       <option value="Served">Served</option>
+                      <option value="Completed">Completed</option>
+                      <option value="Cancelled">Cancelled</option>
                     </select>
                   </td>
                   <td className="px-4 py-4 text-right">

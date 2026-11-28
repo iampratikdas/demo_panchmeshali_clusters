@@ -22,6 +22,10 @@ const STATUS_BADGE_CLASSES: Record<OrderStatus, string> = {
     "border-emerald-500/35 bg-emerald-500/12 text-emerald-400",
   Served:
     "border-[var(--sw-border)] bg-[var(--sw-surface-muted)] text-[var(--sw-text-muted)]",
+  Completed:
+    "border-emerald-500/35 bg-emerald-500/12 text-emerald-500",
+  Cancelled:
+    "border-rose-500/35 bg-rose-500/12 text-rose-500",
 };
 
 const FILTER_OPTIONS: ("All" | OrderStatus)[] = [

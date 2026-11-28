@@ -66,13 +66,17 @@ export function RecentOrdersWidget({
               <ManagerStatusBadge
                 label={order.status}
                 tone={
-                  order.status === "Ready"
+                  order.status === "Ready" ||
+                  order.status === "Served" ||
+                  order.status === "Completed"
                     ? "success"
                     : order.status === "Preparing"
                       ? "gold"
                       : order.status === "Accepted"
                         ? "info"
-                        : "warning"
+                        : order.status === "Cancelled"
+                          ? "danger"
+                          : "warning"
                 }
               />
             </div>

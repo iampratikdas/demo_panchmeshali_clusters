@@ -39,7 +39,8 @@ function isProtectedRoute(pathname: string): boolean {
   return (
     pathname === "/dashboard" ||
     pathname.startsWith("/waiter") ||
-    pathname.startsWith("/manager")
+    pathname.startsWith("/manager") ||
+    pathname.startsWith("/customer")
   );
 }
 

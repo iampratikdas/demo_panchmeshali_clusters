@@ -288,7 +288,9 @@ export type ManagerOrderStatus =
   | "Accepted"
   | "Preparing"
   | "Ready"
-  | "Served";
+  | "Served"
+  | "Completed"
+  | "Cancelled";
 
 export type DiscountType = "percentage" | "fixed";
 
@@ -326,9 +328,14 @@ export interface ManagerOrder {
   items: ManagerOrderItem[];
   subtotalPaise: number;
   discountAmountPaise: number;
+  voucherCode?: string;
+  voucherDiscountPaise?: number;
   taxPaise: number;
   totalPaise: number;
   status: ManagerOrderStatus;
+  paymentStatus?: "Pending" | "Processing" | "Successful" | "Failed" | "Refunded";
+  paymentId?: string;
+  orderSource?: "waiter" | "customer";
   diningSessionActive: boolean;
   createdAt: string; // ISO 8601
   guestNotes?: string;
@@ -448,9 +455,21 @@ export interface ManagerDashboardSnapshot {
   notifications: ManagerNotification[];
 }
 
+import type {
+  AIConversationMessage,
+  CustomerCartItem,
+  CustomerComplaint,
+  CustomerPaymentRecord,
+  CustomerSelfProfile,
+  CustomerVoucher,
+  DiscoveryRestaurant,
+  FoodReview,
+} from "@/types/customer";
+
 export interface SharedPocState {
   version: number;
   restaurant: RestaurantDetails;
+  restaurants: DiscoveryRestaurant[];
   manager: ManagerProfile;
   branches: RestaurantBranch[];
   tables: RestaurantTable[];
@@ -465,4 +484,11 @@ export interface SharedPocState {
   whatsappCampaigns: WhatsAppCampaign[];
   activities: ManagerActivity[];
   notifications: ManagerNotification[];
+  vouchers: CustomerVoucher[];
+  foodReviews: FoodReview[];
+  customerComplaints: CustomerComplaint[];
+  customerPayments: CustomerPaymentRecord[];
+  customerProfileData: CustomerSelfProfile;
+  customerCarts: Record<string, CustomerCartItem[]>;
+  aiConversations: AIConversationMessage[];
 }

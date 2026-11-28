@@ -61,6 +61,10 @@ export function WaiterLayout({ children }: WaiterLayoutProps) {
         router.replace("/manager");
         return;
       }
+      if (storedRole === "customer") {
+        router.replace("/customer");
+        return;
+      }
       if (!storedRole || storedRole !== "waiter") {
         router.replace("/dashboard");
         return;
