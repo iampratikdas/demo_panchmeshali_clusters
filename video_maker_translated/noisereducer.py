@@ -6,7 +6,7 @@ import noisereduce as nr
 from scipy.io import wavfile
 from pydub import AudioSegment
 import numpy as np
-
+from pydub.playback import play
 def reduce_noise_in_audio(input_file_path: str, output_file_path: str):
     """
     Reduces background noise in an audio file using a 2-step process:
@@ -70,13 +70,23 @@ def reduce_noise_in_audio(input_file_path: str, output_file_path: str):
 
 if __name__ == "__main__":
     # Example usage:
-    audio_segment = AudioSegment(
-        final_cleaned_audio.astype(np.int16).tobytes(), 
-        frame_rate=rate,
-        sample_width=2, 
-        channels=1 if not is_stereo else 2
-    )
-    audio_segment.export("converted.mp3", format="mp3")
-
-    reduce_noise_in_audio("converted.mp3", "clean_output.mp3")
+    # audio_segment = AudioSegment(
+    #     final_cleaned_audio.astype(np.int16).tobytes(), 
+    #     frame_rate=rate,
+    #     sample_width=2, 
+    #     channels=1 if not is_stereo else 2
+    # )
+    # audio_segment.export("converted.mp3", format="mp3")
+    file = "musicback.ogg"
+    print(f"Loading {file}...")
+    
+    # We let pydub auto-detect the format instead of forcing format=extension.
+    # This prevents crashes if the file data doesn't match its extension!
+    track = AudioSegment.from_file(file)
+    
+    # Export to a NEW file instead of overwriting the original file!
+    output_file = "converted.mp3"
+    track.export(output_file, format="mp3")
+    reduce_noise_in_audio(output_file, "clean_output.mp3")
+    print(f"Successfully converted {file} to {output_file}")
     print("Noise reducer script ready. Call reduce_noise_in_audio() to use.")
