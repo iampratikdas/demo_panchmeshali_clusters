@@ -23,6 +23,54 @@ export type DietaryPreference = "veg" | "non-veg";
 
 export type SpiceLevel = "Mild" | "Medium" | "Rich" | "Hot";
 
+export type BranchStatus = "active" | "inactive" | "temporarily_closed";
+
+export interface RestaurantBranch {
+  id: string;
+  name: string;
+  code: string;
+  address: string;
+  contactNumber?: string;
+  managerId: string;
+  status: BranchStatus;
+  isDefault: boolean;
+}
+
+export type TableType =
+  | "indoor"
+  | "outdoor"
+  | "private"
+  | "family"
+  | "bar"
+  | "other";
+
+export type TableStatus =
+  | "available"
+  | "occupied"
+  | "reserved"
+  | "cleaning"
+  | "out_of_service";
+
+export interface RestaurantTable {
+  id: string;
+  branchId: string;
+  tableNumber: string;
+  capacity: number;
+  type: TableType;
+  floorSection?: string;
+  description?: string;
+  status: TableStatus;
+  activeOrderId?: string;
+  isArchived: boolean;
+}
+
+export interface TableOverviewItem {
+  table: RestaurantTable;
+  activeOrder?: ManagerOrder;
+  customer?: CustomerProfile;
+  durationMinutes?: number;
+}
+
 export interface RestaurantDetails {
   id: string;
   name: string;
@@ -42,6 +90,7 @@ export interface ManagerProfile {
   avatarInitials: string;
   avatarColor: string;
   branch: string;
+  authorizedBranchIds: string[];
 }
 
 export interface FoodItem {
@@ -70,6 +119,13 @@ export interface FoodItem {
   updatedAt: string; // ISO 8601
 }
 
+export interface BranchFoodOverride {
+  branchId: string;
+  foodItemId: string;
+  pricePaise: number;
+  availability: FoodAvailability;
+}
+
 export type EventStatus =
   | "Draft"
   | "Scheduled"
@@ -86,6 +142,7 @@ export type EventType =
 
 export interface RestaurantEvent {
   id: string;
+  branchId: string;
   name: string;
   description: string;
   bannerImage: string;
@@ -104,7 +161,7 @@ export interface RestaurantEvent {
 export interface EventMenuItem {
   id: string;
   eventId: string;
-  sourceFoodItemId?: string; // Present when linked to a main menu dish; omitted for event-exclusive dishes
+  sourceFoodItemId?: string;
   name: string;
   description: string;
   category: FoodCategory;
@@ -132,6 +189,7 @@ export interface Shift {
 
 export interface WaiterStaffProfile {
   id: string;
+  branchId: string;
   employeeId: string;
   name: string;
   avatarInitials: string;
@@ -145,6 +203,7 @@ export interface WaiterStaffProfile {
 
 export interface WaiterAssignment {
   id: string;
+  branchId: string;
   waiterId: string;
   date: string; // YYYY-MM-DD
   shiftType: ShiftType;
@@ -178,7 +237,7 @@ export interface CustomerPreference {
   favoriteCategories: FoodCategory[];
   favoriteItems: string[];
   frequentCombinations: string[];
-  specialOccasionDate?: string; // MM-DD for birthday/anniversary promo targeting
+  specialOccasionDate?: string; // MM-DD
   specialOccasionLabel?: "Birthday" | "Anniversary";
 }
 
@@ -196,6 +255,14 @@ export interface CustomerAnalytics {
   demoInsights: string[];
 }
 
+export interface CustomerBranchVisitSummary {
+  branchId: string;
+  visits: number;
+  ordersCount: number;
+  totalSpendingPaise: number;
+  lastVisitAt: string; // ISO 8601
+}
+
 export interface CustomerProfile {
   id: string;
   name: string;
@@ -209,6 +276,8 @@ export interface CustomerProfile {
   averageOrderValuePaise: number;
   lastVisitAt: string; // ISO 8601
   isCurrentlyDining: boolean;
+  currentBranchId?: string;
+  branchVisits: CustomerBranchVisitSummary[];
   preferences: CustomerPreference;
   consent: MarketingConsent;
   analytics: CustomerAnalytics;
@@ -247,6 +316,8 @@ export interface ManagerOrderItem {
 
 export interface ManagerOrder {
   id: string;
+  branchId: string;
+  tableId: string;
   customerId: string;
   customerName: string;
   tableNumber: string;
@@ -258,6 +329,7 @@ export interface ManagerOrder {
   taxPaise: number;
   totalPaise: number;
   status: ManagerOrderStatus;
+  diningSessionActive: boolean;
   createdAt: string; // ISO 8601
   guestNotes?: string;
   discounts: OrderDiscount[];
@@ -265,6 +337,7 @@ export interface ManagerOrder {
 
 export interface DiningSession {
   sessionId: string;
+  branchId: string;
   customer: CustomerProfile;
   order: ManagerOrder;
   tableNumber: string;
@@ -307,6 +380,7 @@ export interface WhatsAppAudience {
 
 export interface WhatsAppCampaign {
   id: string;
+  branchId: string;
   name: string;
   campaignType: WhatsAppCampaignType;
   audienceSegment: WhatsAppAudienceSegment;
@@ -324,14 +398,23 @@ export interface WhatsAppCampaign {
 
 export interface ManagerActivity {
   id: string;
+  branchId: string;
   action: string;
   detail: string;
   timestamp: string; // ISO 8601
-  category: "menu" | "event" | "assignment" | "discount" | "whatsapp";
+  category:
+    | "menu"
+    | "event"
+    | "assignment"
+    | "discount"
+    | "whatsapp"
+    | "branch"
+    | "table";
 }
 
 export interface ManagerNotification {
   id: string;
+  branchId: string;
   title: string;
   message: string;
   timeAgo: string;
@@ -346,10 +429,13 @@ export interface ManagerDashboardStats {
   currentlyActiveWaiters: number;
   ongoingEvents: number;
   totalSalesTodayPaise: number;
+  availableTablesCount: number;
+  totalTablesCount: number;
 }
 
 export interface ManagerDashboardSnapshot {
   restaurant: RestaurantDetails;
+  branch: RestaurantBranch;
   manager: ManagerProfile;
   stats: ManagerDashboardStats;
   diningSessions: DiningSession[];
@@ -366,7 +452,10 @@ export interface SharedPocState {
   version: number;
   restaurant: RestaurantDetails;
   manager: ManagerProfile;
+  branches: RestaurantBranch[];
+  tables: RestaurantTable[];
   foodItems: FoodItem[];
+  branchFoodOverrides: BranchFoodOverride[];
   events: RestaurantEvent[];
   eventMenuItems: EventMenuItem[];
   waiters: WaiterStaffProfile[];

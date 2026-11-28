@@ -2,7 +2,10 @@ import { apiClient } from "@/lib/api/api";
 import { API_ENDPOINTS } from "@/lib/api/endpoints";
 import { appConfig } from "@/lib/config/env";
 import { SHIFT_DEFINITIONS } from "@/lib/mock/manager-data";
-import { getSharedStoreState } from "@/lib/mock/shared-store";
+import {
+  getSharedStoreState,
+  updateSharedStoreState,
+} from "@/lib/mock/shared-store";
 import {
   MOCK_CUSTOMER_PREFERENCES,
   MOCK_FREQUENTLY_TOGETHER,
@@ -12,7 +15,11 @@ import {
   MOCK_WAITER_PROFILE,
 } from "@/lib/mock/waiter-data";
 import { resolveEffectiveEventStatus } from "@/lib/services/manager-service";
-import type { FoodItem } from "@/types/manager";
+import type {
+  FoodItem,
+  ManagerOrder,
+  RestaurantTable,
+} from "@/types/manager";
 import type {
   ActiveEventMenuHighlight,
   CustomerPreferenceId,
@@ -23,13 +30,26 @@ import type {
   WaiterOrderRecord,
 } from "@/types/waiter";
 
+export interface StartTableOrderInput {
+  tableId: string;
+  customerName: string;
+  foodItemId: string;
+  quantity: number;
+  guestNotes?: string;
+}
+
 export interface WaiterDataService {
   getDashboardSnapshot(): Promise<WaiterDashboardSnapshot>;
   getTrendingDishes(period: TrendingPeriod): Promise<TrendingDish[]>;
   getPreferenceRecommendations(
     selectedPreferences: CustomerPreferenceId[]
   ): Promise<PreferenceRecommendationItem[]>;
+  getBranchTables(): Promise<RestaurantTable[]>;
+  startTableOrderSession(input: StartTableOrderInput): Promise<ManagerOrder>;
+  completeDiningSession(orderId: string): Promise<void>;
 }
+
+const DEFAULT_WAITER_BRANCH_ID = "br_durgapur";
 
 function mapFoodItemToTrendingDish(
   item: FoodItem,
@@ -55,7 +75,11 @@ function mapFoodItemToTrendingDish(
       month: `#${ranks.month} Monthly`,
     },
     recommendationLabel:
-      ranks.today <= 2 ? "Top Guest Pick" : item.isDessert ? "Ideal Upsell" : undefined,
+      ranks.today <= 2
+        ? "Top Guest Pick"
+        : item.isDessert
+          ? "Ideal Upsell"
+          : undefined,
     spiceLevel: item.spiceLevel === "Hot" ? "Rich" : item.spiceLevel,
     isLowOil: item.isLowOil,
     isDessert: item.isDessert,
@@ -63,12 +87,32 @@ function mapFoodItemToTrendingDish(
   };
 }
 
+function getWaiterBranchId(): string {
+  const state = getSharedStoreState();
+  const pratik = state.waiters.find((w) => w.id === "wtr_pratik_01");
+  return pratik?.branchId ?? DEFAULT_WAITER_BRANCH_ID;
+}
+
 function getOrderableMainMenuDishes(): TrendingDish[] {
   const state = getSharedStoreState();
-  // Cross-role sync: exclude archived, unavailable, or disabled items managed in Manager Portal
-  const availableItems = state.foodItems.filter(
-    (item) => !item.isArchived && item.availability === "available"
-  );
+  const branchId = getWaiterBranchId();
+
+  // Cross-role sync: apply branch-level overrides & exclude archived/unavailable items
+  const availableItems = state.foodItems
+    .filter((item) => !item.isArchived)
+    .map((item) => {
+      const override = state.branchFoodOverrides.find(
+        (o) => o.branchId === branchId && o.foodItemId === item.id
+      );
+      return override
+        ? {
+            ...item,
+            pricePaise: override.pricePaise,
+            availability: override.availability,
+          }
+        : item;
+    })
+    .filter((item) => item.availability === "available");
 
   const byToday = [...availableItems].sort(
     (a, b) => b.ordersToday - a.ordersToday
@@ -125,13 +169,18 @@ function buildMatchReason(matched: CustomerPreferenceId[]): string {
  */
 class MockWaiterService implements WaiterDataService {
   async getDashboardSnapshot(): Promise<WaiterDashboardSnapshot> {
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await new Promise((resolve) => setTimeout(resolve, 100));
     const state = getSharedStoreState();
+    const branchId = getWaiterBranchId();
+    const branch =
+      state.branches.find((b) => b.id === branchId) ?? state.branches[0];
 
-    // Sync waiter shift from Manager's active assignments
     const pratikProfile = state.waiters.find((w) => w.id === "wtr_pratik_01");
     const activeAssignments = state.assignments.filter(
-      (a) => a.waiterId === "wtr_pratik_01" && a.status === "Active"
+      (a) =>
+        a.branchId === branchId &&
+        a.waiterId === "wtr_pratik_01" &&
+        a.status === "Active"
     );
     const primaryShift = activeAssignments[0];
     const shiftDef = primaryShift
@@ -145,7 +194,9 @@ class MockWaiterService implements WaiterDataService {
       shift: primaryShift
         ? {
             shiftName: shiftDef?.label ?? `${primaryShift.shiftType} Shift`,
-            timing: shiftDef?.displayTiming ?? `${primaryShift.startTime} – ${primaryShift.endTime}`,
+            timing:
+              shiftDef?.displayTiming ??
+              `${primaryShift.startTime} – ${primaryShift.endTime}`,
             assignedTables: primaryShift.zone,
             status:
               pratikProfile?.availabilityStatus === "Available"
@@ -155,8 +206,9 @@ class MockWaiterService implements WaiterDataService {
         : MOCK_WAITER_PROFILE.shift,
     };
 
-    // Sync active orders & manager-applied discounts
-    const syncedOrders: WaiterOrderRecord[] = state.orders.map((order) => {
+    const branchOrders = state.orders.filter((o) => o.branchId === branchId);
+
+    const syncedOrders: WaiterOrderRecord[] = branchOrders.map((order) => {
       const latestDiscount = order.discounts[0];
       return {
         id: order.id,
@@ -179,9 +231,12 @@ class MockWaiterService implements WaiterDataService {
       };
     });
 
-    // Sync Active Events & their available event-specific menus
     const activeEvents: ActiveEventMenuHighlight[] = state.events
-      .filter((ev) => resolveEffectiveEventStatus(ev) === "Active")
+      .filter(
+        (ev) =>
+          ev.branchId === branchId &&
+          resolveEffectiveEventStatus(ev) === "Active"
+      )
       .map((ev) => ({
         eventId: ev.id,
         eventName: ev.name,
@@ -204,18 +259,18 @@ class MockWaiterService implements WaiterDataService {
       restaurant: {
         id: state.restaurant.id,
         name: state.restaurant.name,
-        branch: state.restaurant.branch,
+        branch: branch?.name ?? state.restaurant.branch,
         currencySymbol: state.restaurant.currencySymbol,
         floorZoneCount: 4,
       },
       waiter: syncedWaiter,
       notifications: MOCK_NOTIFICATIONS.map((item) => ({ ...item })),
       stats: {
-        activeOrders: state.orders.filter((o) => o.status !== "Served").length,
-        awaitingManagerConfirmation: state.orders.filter(
+        activeOrders: branchOrders.filter((o) => o.status !== "Served").length,
+        awaitingManagerConfirmation: branchOrders.filter(
           (o) => o.status === "Pending"
         ).length,
-        recentlySubmitted: state.orders.length + 10,
+        recentlySubmitted: branchOrders.length + 10,
         avgPrepMinutes: 13,
       },
       recentOrders: syncedOrders,
@@ -230,7 +285,7 @@ class MockWaiterService implements WaiterDataService {
   }
 
   async getTrendingDishes(period: TrendingPeriod): Promise<TrendingDish[]> {
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await new Promise((resolve) => setTimeout(resolve, 80));
     return getOrderableMainMenuDishes().sort(
       (a, b) => b.ordersByPeriod[period] - a.ordersByPeriod[period]
     );
@@ -270,6 +325,143 @@ class MockWaiterService implements WaiterDataService {
       matchedPreferences: matched,
     }));
   }
+
+  async getBranchTables(): Promise<RestaurantTable[]> {
+    const state = getSharedStoreState();
+    const branchId = getWaiterBranchId();
+    // Archived tables never appear in Waiter table selection
+    return state.tables.filter(
+      (t) => t.branchId === branchId && !t.isArchived
+    );
+  }
+
+  async startTableOrderSession(
+    input: StartTableOrderInput
+  ): Promise<ManagerOrder> {
+    const state = getSharedStoreState();
+    const branchId = getWaiterBranchId();
+    const table = state.tables.find(
+      (t) => t.id === input.tableId && t.branchId === branchId && !t.isArchived
+    );
+
+    if (!table) {
+      throw new Error("Selected table is not available in this branch.");
+    }
+    if (table.status !== "available") {
+      throw new Error(
+        `Table ${table.tableNumber} is currently "${table.status.replaceAll("_", " ")}" and cannot accept a new dining session.`
+      );
+    }
+
+    const food = state.foodItems.find(
+      (f) => f.id === input.foodItemId && !f.isArchived
+    );
+    if (!food) {
+      throw new Error("Selected dish is no longer on the menu.");
+    }
+    const override = state.branchFoodOverrides.find(
+      (o) => o.branchId === branchId && o.foodItemId === food.id
+    );
+    const unitPricePaise = override?.pricePaise ?? food.pricePaise;
+    const availability = override?.availability ?? food.availability;
+    if (availability !== "available") {
+      throw new Error(`${food.name} is currently unavailable at this branch.`);
+    }
+
+    const qty = Math.max(1, Math.round(input.quantity));
+    const subtotalPaise = unitPricePaise * qty;
+    const taxPaise = Math.round(
+      (subtotalPaise * state.restaurant.taxRatePercent) / 100
+    );
+    const totalPaise = subtotalPaise + taxPaise;
+    const orderId = `ORD-${Math.floor(4900 + (Date.now() % 900))}`;
+
+    const newOrder: ManagerOrder = {
+      id: orderId,
+      branchId,
+      tableId: table.id,
+      customerId: "cust_arjun",
+      customerName: input.customerName.trim() || "Walk-in Guest",
+      tableNumber: table.tableNumber,
+      waiterId: "wtr_pratik_01",
+      waiterName: "Pratik Das",
+      items: [
+        {
+          id: `oi_${Date.now()}`,
+          foodItemId: food.id,
+          name: food.name,
+          quantity: qty,
+          unitPricePaise,
+          customizations: [],
+          dietary: food.dietary,
+        },
+      ],
+      subtotalPaise,
+      discountAmountPaise: 0,
+      taxPaise,
+      totalPaise,
+      status: "Pending",
+      diningSessionActive: true,
+      createdAt: new Date().toISOString(),
+      guestNotes: input.guestNotes?.trim() || undefined,
+      discounts: [],
+    };
+
+    updateSharedStoreState((s) => ({
+      ...s,
+      tables: s.tables.map((t) =>
+        t.id === table.id
+          ? { ...t, status: "occupied", activeOrderId: orderId }
+          : t
+      ),
+      orders: [newOrder, ...s.orders],
+      activities: [
+        {
+          id: `act_${Date.now()}`,
+          branchId,
+          action: "Waiter Started Table Order",
+          detail: `Pratik Das seated ${newOrder.customerName} at ${table.tableNumber} (${orderId}).`,
+          timestamp: new Date().toISOString(),
+          category: "table",
+        },
+        ...s.activities,
+      ],
+    }));
+
+    return newOrder;
+  }
+
+  async completeDiningSession(orderId: string): Promise<void> {
+    const state = getSharedStoreState();
+    const order = state.orders.find((o) => o.id === orderId);
+    if (!order) return;
+
+    updateSharedStoreState((s) => ({
+      ...s,
+      orders: s.orders.map((o) =>
+        o.id === orderId
+          ? { ...o, status: "Served", diningSessionActive: false }
+          : o
+      ),
+      // Rule: When customer leaves, table transitions to Cleaning (not immediately Available)
+      tables: s.tables.map((t) =>
+        t.id === order.tableId
+          ? { ...t, status: "cleaning", activeOrderId: undefined }
+          : t
+      ),
+      activities: [
+        {
+          id: `act_${Date.now()}`,
+          branchId: order.branchId,
+          action: "Dining Session Ended",
+          detail: `${order.tableNumber} transitioned to Cleaning after #${orderId} completed.`,
+          timestamp: new Date().toISOString(),
+          category: "table",
+        },
+        ...s.activities,
+      ],
+    }));
+  }
 }
 
 /**
@@ -298,6 +490,30 @@ class ApiWaiterService implements WaiterDataService {
       { preferences: selectedPreferences }
     );
     return response.data;
+  }
+
+  async getBranchTables(): Promise<RestaurantTable[]> {
+    const res = await apiClient.get<RestaurantTable[]>(
+      API_ENDPOINTS.manager.tables.list(DEFAULT_WAITER_BRANCH_ID)
+    );
+    return res.data;
+  }
+
+  async startTableOrderSession(
+    input: StartTableOrderInput
+  ): Promise<ManagerOrder> {
+    const res = await apiClient.post<ManagerOrder>(
+      API_ENDPOINTS.orders.create,
+      input
+    );
+    return res.data;
+  }
+
+  async completeDiningSession(orderId: string): Promise<void> {
+    await apiClient.patch(API_ENDPOINTS.orders.byId(orderId), {
+      status: "Served",
+      diningSessionActive: false,
+    });
   }
 }
 

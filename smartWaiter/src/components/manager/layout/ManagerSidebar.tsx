@@ -4,6 +4,8 @@ import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Armchair,
+  Building2,
   CalendarRange,
   ClipboardList,
   LayoutDashboard,
@@ -21,6 +23,12 @@ export const MANAGER_NAV_ITEMS = [
     label: "Dashboard",
     shortLabel: "Overview",
     icon: LayoutDashboard,
+  },
+  {
+    href: "/manager/tables",
+    label: "Tables & Floor",
+    shortLabel: "Tables",
+    icon: Armchair,
   },
   {
     href: "/manager/food-menu",
@@ -57,6 +65,12 @@ export const MANAGER_NAV_ITEMS = [
     label: "WhatsApp Broadcast",
     shortLabel: "WhatsApp",
     icon: MessageSquareShare,
+  },
+  {
+    href: "/manager/branches",
+    label: "Branches",
+    shortLabel: "Branches",
+    icon: Building2,
   },
 ] as const;
 

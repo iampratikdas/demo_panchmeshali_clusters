@@ -1,10 +1,13 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Bell,
+  Building2,
   CalendarClock,
+  Check,
   CheckCheck,
   ChefHat,
   ChevronDown,
@@ -20,13 +23,17 @@ import { useTheme } from "@/components/theme/ThemeProvider";
 import type {
   ManagerNotification,
   ManagerProfile,
+  RestaurantBranch,
   RestaurantDetails,
 } from "@/types/manager";
 
 interface ManagerHeaderProps {
   restaurant: RestaurantDetails;
   manager: ManagerProfile;
+  branches: RestaurantBranch[];
+  selectedBranch: RestaurantBranch;
   notifications: ManagerNotification[];
+  onSwitchBranch: (branchId: string) => void;
   onMarkNotificationRead: (id: string) => void;
   onMarkAllRead: () => void;
   onToggleSidebar: () => void;
@@ -39,7 +46,10 @@ interface ManagerHeaderProps {
 export function ManagerHeader({
   restaurant,
   manager,
+  branches,
+  selectedBranch,
   notifications,
+  onSwitchBranch,
   onMarkNotificationRead,
   onMarkAllRead,
   onToggleSidebar,
@@ -49,16 +59,17 @@ export function ManagerHeader({
   onSignOut,
 }: ManagerHeaderProps) {
   const { theme, mounted, toggleTheme } = useTheme();
+  const [branchOpen, setBranchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [clockText, setClockText] = useState<string>("");
 
+  const branchRef = useRef<HTMLDivElement | null>(null);
   const notifRef = useRef<HTMLDivElement | null>(null);
   const profileRef = useRef<HTMLDivElement | null>(null);
 
   const unreadCount = notifications.filter((n) => n.unread).length;
 
-  // Hydration-safe live date & time display
   useEffect(() => {
     const updateClock = () => {
       const formatted = new Date().toLocaleString("en-IN", {
@@ -79,6 +90,9 @@ export function ManagerHeader({
   useEffect(() => {
     const handleOutside = (event: MouseEvent) => {
       const target = event.target as Node;
+      if (branchRef.current && !branchRef.current.contains(target)) {
+        setBranchOpen(false);
+      }
       if (notifRef.current && !notifRef.current.contains(target)) {
         setNotifOpen(false);
       }
@@ -88,6 +102,7 @@ export function ManagerHeader({
     };
     const handleEsc = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        setBranchOpen(false);
         setNotifOpen(false);
         setProfileOpen(false);
       }
@@ -102,9 +117,9 @@ export function ManagerHeader({
 
   return (
     <header className="sticky top-0 z-30 border-b border-[var(--sw-border)] bg-[var(--sw-surface)]/92 backdrop-blur-xl">
-      <div className="flex h-16 items-center justify-between gap-3 px-4 sm:px-6">
-        {/* Left: Navigation toggles + Restaurant branding */}
-        <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+      <div className="flex h-16 items-center justify-between gap-2 px-4 sm:gap-3 sm:px-6">
+        {/* Left: Navigation toggles + Restaurant branding + Branch Switcher */}
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <button
             type="button"
             onClick={onOpenMobileDrawer}
@@ -124,25 +139,127 @@ export function ManagerHeader({
           </button>
 
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--sw-border-gold)] bg-gradient-to-br from-charcoal-800 to-charcoal-950 text-gold-300 shadow-sm">
+            <span className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--sw-border-gold)] bg-gradient-to-br from-charcoal-800 to-charcoal-950 text-gold-300 shadow-sm sm:flex">
               <ChefHat className="h-4 w-4" aria-hidden="true" />
             </span>
 
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="truncate text-sm font-semibold tracking-tight text-[var(--sw-text)] sm:text-base">
-                  {restaurant.name}
-                </span>
-                <span className="hidden items-center gap-1 rounded-full border border-[var(--sw-border-gold)] bg-[var(--sw-gold-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--sw-gold)] sm:inline-flex">
-                  <MapPin className="h-2.5 w-2.5" aria-hidden="true" />
-                  {restaurant.branch}
-                </span>
-              </div>
-              <p className="truncate text-[11px] text-[var(--sw-text-muted)]">
+              <span className="block truncate text-sm font-semibold tracking-tight text-[var(--sw-text)] sm:text-base">
+                {restaurant.name}
+              </span>
+              <p className="hidden truncate text-[11px] text-[var(--sw-text-muted)] sm:block">
                 Manager Operations Console
               </p>
             </div>
           </div>
+
+          {/* Branch Switcher Dropdown */}
+          {branches.length > 0 && (
+            <div className="relative" ref={branchRef}>
+              <button
+                type="button"
+                onClick={() => {
+                  setBranchOpen((prev) => !prev);
+                  setNotifOpen(false);
+                  setProfileOpen(false);
+                }}
+                aria-expanded={branchOpen}
+                aria-label={`Select restaurant branch (current: ${selectedBranch.name})`}
+                className="flex min-h-10 max-w-[175px] items-center gap-1.5 rounded-xl border border-[var(--sw-border-gold)] bg-[var(--sw-gold-soft)] px-2.5 py-1.5 text-xs font-semibold text-[var(--sw-text)] transition-colors hover:border-amber-orange-500 sm:max-w-[230px] sm:px-3 cursor-pointer"
+              >
+                <MapPin
+                  className="h-3.5 w-3.5 shrink-0 text-amber-orange-500"
+                  aria-hidden="true"
+                />
+                <span className="truncate">{selectedBranch.name}</span>
+                {branches.length > 1 && (
+                  <ChevronDown
+                    className="h-3.5 w-3.5 shrink-0 text-[var(--sw-text-muted)]"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+
+              <AnimatePresence>
+                {branchOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8, scale: 0.97 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 6, scale: 0.97 }}
+                    transition={{ duration: 0.16 }}
+                    className="absolute left-0 mt-2 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-[var(--sw-border-gold)] bg-[var(--sw-surface-elevated)] p-2 shadow-[var(--sw-shadow)]"
+                  >
+                    <div className="border-b border-[var(--sw-border)] px-3 py-2">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-orange-500">
+                        Authorized Branches ({branches.length})
+                      </p>
+                      <p className="text-[11px] text-[var(--sw-text-muted)]">
+                        Switching reloads branch menus, tables &amp; orders.
+                      </p>
+                    </div>
+
+                    <div className="mt-1.5 max-h-64 space-y-1 overflow-y-auto">
+                      {branches.map((branch) => {
+                        const isSelected = branch.id === selectedBranch.id;
+                        return (
+                          <button
+                            key={branch.id}
+                            type="button"
+                            onClick={() => {
+                              onSwitchBranch(branch.id);
+                              setBranchOpen(false);
+                            }}
+                            className={`flex w-full items-start justify-between gap-2 rounded-xl px-3 py-2.5 text-left transition-colors cursor-pointer ${
+                              isSelected
+                                ? "bg-[var(--sw-accent-soft)] text-[var(--sw-text)]"
+                                : "hover:bg-[var(--sw-surface-muted)]"
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="truncate text-xs font-semibold text-[var(--sw-text)]">
+                                  {branch.name}
+                                </span>
+                                <span
+                                  className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase ${
+                                    branch.status === "active"
+                                      ? "bg-emerald-500/15 text-emerald-500"
+                                      : "bg-amber-orange-500/15 text-amber-orange-500"
+                                  }`}
+                                >
+                                  {branch.status.replace("_", " ")}
+                                </span>
+                              </div>
+                              <p className="mt-0.5 truncate text-[11px] text-[var(--sw-text-muted)]">
+                                {branch.address}
+                              </p>
+                            </div>
+                            {isSelected && (
+                              <Check
+                                className="mt-0.5 h-4 w-4 shrink-0 text-amber-orange-500"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="mt-1.5 border-t border-[var(--sw-border)] pt-1.5">
+                      <Link
+                        href="/manager/branches"
+                        onClick={() => setBranchOpen(false)}
+                        className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-amber-orange-500 hover:bg-[var(--sw-accent-soft)]"
+                      >
+                        <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Manage Restaurant Branches</span>
+                      </Link>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          )}
         </div>
 
         {/* Right: Clock, Theme, Notifications, Profile Dropdown */}
@@ -183,6 +300,7 @@ export function ManagerHeader({
               onClick={() => {
                 setNotifOpen((prev) => !prev);
                 setProfileOpen(false);
+                setBranchOpen(false);
               }}
               aria-label={`Notifications (${unreadCount} unread)`}
               aria-expanded={notifOpen}
@@ -208,7 +326,7 @@ export function ManagerHeader({
                   <div className="flex items-center justify-between border-b border-[var(--sw-border)] px-4 py-3">
                     <div>
                       <p className="text-sm font-semibold text-[var(--sw-text)]">
-                        Manager Alerts
+                        {selectedBranch.name} Alerts
                       </p>
                       <p className="text-[11px] text-[var(--sw-text-muted)]">
                         {unreadCount} unread
@@ -227,37 +345,43 @@ export function ManagerHeader({
                   </div>
 
                   <div className="max-h-72 divide-y divide-[var(--sw-border)] overflow-y-auto">
-                    {notifications.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => onMarkNotificationRead(item.id)}
-                        className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--sw-surface-muted)] cursor-pointer ${
-                          item.unread ? "bg-[var(--sw-accent-soft)]/45" : ""
-                        }`}
-                      >
-                        <span
-                          className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
-                            item.unread
-                              ? "bg-amber-orange-500"
-                              : "bg-transparent"
+                    {notifications.length === 0 ? (
+                      <p className="px-4 py-6 text-center text-xs text-[var(--sw-text-muted)]">
+                        No alerts for this branch.
+                      </p>
+                    ) : (
+                      notifications.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => onMarkNotificationRead(item.id)}
+                          className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--sw-surface-muted)] cursor-pointer ${
+                            item.unread ? "bg-[var(--sw-accent-soft)]/45" : ""
                           }`}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="truncate text-xs font-semibold text-[var(--sw-text)]">
-                              {item.title}
+                        >
+                          <span
+                            className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                              item.unread
+                                ? "bg-amber-orange-500"
+                                : "bg-transparent"
+                            }`}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="truncate text-xs font-semibold text-[var(--sw-text)]">
+                                {item.title}
+                              </p>
+                              <span className="shrink-0 text-[10px] text-[var(--sw-text-muted)]">
+                                {item.timeAgo}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-xs leading-relaxed text-[var(--sw-text-muted)]">
+                              {item.message}
                             </p>
-                            <span className="shrink-0 text-[10px] text-[var(--sw-text-muted)]">
-                              {item.timeAgo}
-                            </span>
                           </div>
-                          <p className="mt-0.5 text-xs leading-relaxed text-[var(--sw-text-muted)]">
-                            {item.message}
-                          </p>
-                        </div>
-                      </button>
-                    ))}
+                        </button>
+                      ))
+                    )}
                   </div>
                 </motion.div>
               )}
@@ -271,6 +395,7 @@ export function ManagerHeader({
               onClick={() => {
                 setProfileOpen((prev) => !prev);
                 setNotifOpen(false);
+                setBranchOpen(false);
               }}
               aria-expanded={profileOpen}
               aria-label="Open manager profile menu"
@@ -282,12 +407,12 @@ export function ManagerHeader({
               >
                 {manager.avatarInitials}
               </span>
-              <span className="hidden text-left leading-tight sm:block">
+              <span className="hidden text-left leading-tight xl:block">
                 <span className="block text-xs font-semibold text-[var(--sw-text)]">
                   {manager.name}
                 </span>
                 <span className="block text-[10px] text-[var(--sw-text-muted)]">
-                  {manager.branch} Branch
+                  {selectedBranch.code}
                 </span>
               </span>
               <ChevronDown
@@ -313,7 +438,7 @@ export function ManagerHeader({
                       {manager.employeeId} · {manager.roleTitle}
                     </p>
                     <p className="mt-1 text-[11px] text-[var(--sw-text-muted)]">
-                      {manager.email}
+                      Active: {selectedBranch.name}
                     </p>
                   </div>
 

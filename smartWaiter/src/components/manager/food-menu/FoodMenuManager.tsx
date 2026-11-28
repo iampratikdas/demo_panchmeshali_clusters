@@ -18,6 +18,7 @@ import {
   ManagerPageHeader,
   ManagerStatusBadge,
 } from "@/components/manager/common/ManagerUI";
+import { useBranch } from "@/components/manager/providers/BranchProvider";
 import { FoodItemFormModal } from "@/components/manager/food-menu/FoodItemFormModal";
 import { Button } from "@/components/ui/Button";
 import { FOOD_CATEGORIES } from "@/lib/mock/manager-data";
@@ -45,6 +46,7 @@ type MenuFilterTab =
 
 export function FoodMenuManager() {
   const managerService = useMemo(() => getManagerService(), []);
+  const { selectedBranch, selectedBranchId } = useBranch();
   const [items, setItems] = useState<FoodItem[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<MenuFilterTab>("all");
@@ -57,9 +59,10 @@ export function FoodMenuManager() {
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const loadMenu = useCallback(async () => {
-    const list = await managerService.listFoodItems(true);
+    if (!selectedBranchId) return;
+    const list = await managerService.listFoodItems(selectedBranchId, true);
     setItems(list);
-  }, [managerService]);
+  }, [managerService, selectedBranchId]);
 
   useEffect(() => {
     void Promise.resolve().then(loadMenu);
@@ -102,11 +105,18 @@ export function FoodMenuManager() {
   });
 
   const handleSaveFood = async (input: UpsertFoodInput) => {
+    if (!selectedBranchId) return;
     if (editingItem) {
-      await managerService.updateFoodItem(editingItem.id, input);
-      setFeedback(`Updated "${input.name}" across Manager & Waiter menus.`);
+      await managerService.updateFoodItem(
+        selectedBranchId,
+        editingItem.id,
+        input
+      );
+      setFeedback(
+        `Updated "${input.name}" for ${selectedBranch?.name ?? "this branch"}.`
+      );
     } else {
-      await managerService.createFoodItem(input);
+      await managerService.createFoodItem(selectedBranchId, input);
       setFeedback(`Added "${input.name}" to the live restaurant menu.`);
     }
     setEditingItem(null);
@@ -117,20 +127,21 @@ export function FoodMenuManager() {
     item: FoodItem,
     availability: FoodAvailability
   ) => {
-    await managerService.updateFoodAvailability(item.id, availability);
+    if (!selectedBranchId) return;
+    await managerService.updateFoodAvailability(
+      selectedBranchId,
+      item.id,
+      availability
+    );
     setFeedback(
-      `"${item.name}" marked ${availability}. ${
-        availability !== "available"
-          ? "Hidden from Waiter orderable dishes."
-          : "Visible in Waiter App."
-      }`
+      `"${item.name}" marked ${availability} for ${selectedBranch?.name ?? "branch"}.`
     );
     await loadMenu();
   };
 
   const handleArchiveConfirm = async () => {
-    if (!archiveTarget) return;
-    await managerService.archiveFoodItem(archiveTarget.id);
+    if (!archiveTarget || !selectedBranchId) return;
+    await managerService.archiveFoodItem(selectedBranchId, archiveTarget.id);
     setFeedback(
       `Archived "${archiveTarget.name}". Historical order references remain intact.`
     );
@@ -139,7 +150,8 @@ export function FoodMenuManager() {
   };
 
   const handleRestore = async (item: FoodItem) => {
-    await managerService.restoreFoodItem(item.id);
+    if (!selectedBranchId) return;
+    await managerService.restoreFoodItem(selectedBranchId, item.id);
     setFeedback(`Restored "${item.name}" to active menu.`);
     await loadMenu();
   };

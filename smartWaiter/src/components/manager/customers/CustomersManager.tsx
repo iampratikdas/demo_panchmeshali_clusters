@@ -8,6 +8,7 @@ import {
   ManagerPageHeader,
   ManagerStatusBadge,
 } from "@/components/manager/common/ManagerUI";
+import { useBranch } from "@/components/manager/providers/BranchProvider";
 import {
   formatCurrencyPaise,
   subscribeSharedStore,
@@ -24,16 +25,18 @@ type CustomerFilter =
 
 export function CustomersManager() {
   const managerService = useMemo(() => getManagerService(), []);
+  const { selectedBranchId } = useBranch();
   const [customers, setCustomers] = useState<CustomerProfile[]>([]);
   const [orders, setOrders] = useState<ManagerOrder[]>([]);
   const [filter, setFilter] = useState<CustomerFilter>("dining");
   const [search, setSearch] = useState("");
 
   const loadCustomers = useCallback(async () => {
-    const res = await managerService.listCustomersAndDining();
+    if (!selectedBranchId) return;
+    const res = await managerService.listCustomersAndDining(selectedBranchId);
     setCustomers(res.customers);
     setOrders(res.orders);
-  }, [managerService]);
+  }, [managerService, selectedBranchId]);
 
   useEffect(() => {
     void Promise.resolve().then(loadCustomers);

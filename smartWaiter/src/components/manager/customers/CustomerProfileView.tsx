@@ -17,6 +17,7 @@ import {
   ManagerStatCard,
   ManagerStatusBadge,
 } from "@/components/manager/common/ManagerUI";
+import { useBranch } from "@/components/manager/providers/BranchProvider";
 import {
   formatCurrencyPaise,
   subscribeSharedStore,
@@ -26,16 +27,21 @@ import type { CustomerProfile, ManagerOrder } from "@/types/manager";
 
 export function CustomerProfileView({ customerId }: { customerId: string }) {
   const managerService = useMemo(() => getManagerService(), []);
+  const { selectedBranch, selectedBranchId } = useBranch();
   const [customer, setCustomer] = useState<CustomerProfile | null>(null);
   const [orders, setOrders] = useState<ManagerOrder[]>([]);
 
   const loadCustomer = useCallback(async () => {
-    const res = await managerService.getCustomerById(customerId);
+    if (!selectedBranchId) return;
+    const res = await managerService.getCustomerById(
+      selectedBranchId,
+      customerId
+    );
     if (res) {
       setCustomer(res.customer);
       setOrders(res.orders);
     }
-  }, [customerId, managerService]);
+  }, [customerId, managerService, selectedBranchId]);
 
   useEffect(() => {
     void Promise.resolve().then(loadCustomer);
@@ -84,8 +90,8 @@ export function CustomerProfileView({ customerId }: { customerId: string }) {
       </Link>
 
       <ManagerPageHeader
-        eyebrow={`Customer ID: ${customer.id}`}
-        badge="Demo Food Analytics"
+        eyebrow={`Customer ID: ${customer.id} · ${selectedBranch?.name ?? "Branch"}`}
+        badge="Branch-Scoped Analytics"
         title={customer.name}
         subtitle={`Contact: ${customer.maskedPhone} · ${customer.emailMasked} · WhatsApp Marketing: ${
           customer.consent.whatsappOptIn === "opted-in"

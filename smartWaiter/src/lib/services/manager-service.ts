@@ -10,6 +10,7 @@ import {
 import type {
   AssignmentConflict,
   AssignmentScheduleType,
+  BranchStatus,
   CustomerProfile,
   DietaryPreference,
   DiscountType,
@@ -24,9 +25,15 @@ import type {
   ManagerOrder,
   ManagerOrderStatus,
   OrderDiscount,
+  RestaurantBranch,
   RestaurantEvent,
+  RestaurantTable,
+  SharedPocState,
   ShiftType,
   SpiceLevel,
+  TableOverviewItem,
+  TableStatus,
+  TableType,
   WaiterAssignment,
   WaiterStaffProfile,
   WhatsAppAudience,
@@ -80,12 +87,12 @@ export interface CreateAssignmentInput {
   shiftType: ShiftType;
   zone: string;
   notes?: string;
-  date?: string; // daily
-  startDate?: string; // weekly
-  endDate?: string; // weekly
-  weekdays?: number[]; // weekly (0=Sun..6=Sat)
-  month?: string; // monthly YYYY-MM
-  monthDays?: number[]; // monthly 1..31
+  date?: string;
+  startDate?: string;
+  endDate?: string;
+  weekdays?: number[];
+  month?: string;
+  monthDays?: number[];
 }
 
 export interface ApplyDiscountInput {
@@ -105,6 +112,23 @@ export interface SaveWhatsAppCampaignInput {
   linkedEventId?: string;
   promotionalOffer?: string;
   scheduledFor?: string;
+}
+
+export interface UpsertBranchInput {
+  name: string;
+  code: string;
+  address: string;
+  contactNumber?: string;
+  status: BranchStatus;
+}
+
+export interface UpsertTableInput {
+  tableNumber: string;
+  capacity: number;
+  type: TableType;
+  floorSection?: string;
+  description?: string;
+  status: TableStatus;
 }
 
 export class ManagerDomainError extends Error {
@@ -137,8 +161,12 @@ export function resolveEffectiveEventStatus(
     return event.status;
   }
 
-  const startDt = new Date(`${event.startDate}T${event.startTime || "00:00"}:00+05:30`);
-  const endDt = new Date(`${event.endDate}T${event.endTime || "23:59"}:00+05:30`);
+  const startDt = new Date(
+    `${event.startDate}T${event.startTime || "00:00"}:00+05:30`
+  );
+  const endDt = new Date(
+    `${event.endDate}T${event.endTime || "23:59"}:00+05:30`
+  );
 
   if (Number.isNaN(startDt.getTime()) || Number.isNaN(endDt.getTime())) {
     return event.status;
@@ -153,6 +181,40 @@ export function resolveEffectiveEventStatus(
   }
 
   return event.status;
+}
+
+function assertAuthorizedBranch(
+  state: SharedPocState,
+  branchId: string
+): RestaurantBranch {
+  if (!state.manager.authorizedBranchIds.includes(branchId)) {
+    throw new ManagerDomainError(
+      "FORBIDDEN_BRANCH",
+      "You do not have permission to access this restaurant branch."
+    );
+  }
+  const branch = state.branches.find((b) => b.id === branchId);
+  if (!branch) {
+    throw new ManagerDomainError("NOT_FOUND", "Selected branch was not found.");
+  }
+  return branch;
+}
+
+function resolveBranchFoodItem(
+  state: SharedPocState,
+  branchId: string,
+  item: FoodItem
+): FoodItem {
+  const override = state.branchFoodOverrides.find(
+    (o) => o.branchId === branchId && o.foodItemId === item.id
+  );
+  if (!override) return item;
+  return {
+    ...item,
+    pricePaise: override.pricePaise,
+    availability: override.availability,
+    isBudgetFriendly: override.pricePaise <= 32000,
+  };
 }
 
 function toMinutes(hhmm: string): number {
@@ -221,118 +283,36 @@ function expandAssignmentDates(input: CreateAssignmentInput): string[] {
 
 function appendActivity(
   activities: ManagerActivity[],
+  branchId: string,
   action: string,
   detail: string,
   category: ManagerActivity["category"]
 ): ManagerActivity[] {
   const entry: ManagerActivity = {
     id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    branchId,
     action,
     detail,
     timestamp: new Date().toISOString(),
     category,
   };
-  return [entry, ...activities].slice(0, 20);
-}
-
-export interface ManagerDataService {
-  getDashboardSnapshot(): Promise<ManagerDashboardSnapshot>;
-  resetDemoState(): Promise<void>;
-
-  // Food Menu
-  listFoodItems(includeArchived?: boolean): Promise<FoodItem[]>;
-  createFoodItem(input: UpsertFoodInput): Promise<FoodItem>;
-  updateFoodItem(foodId: string, input: UpsertFoodInput): Promise<FoodItem>;
-  updateFoodAvailability(
-    foodId: string,
-    availability: FoodAvailability
-  ): Promise<FoodItem>;
-  archiveFoodItem(foodId: string): Promise<FoodItem>;
-  restoreFoodItem(foodId: string): Promise<FoodItem>;
-
-  // Events & Event Menus
-  listEvents(): Promise<RestaurantEvent[]>;
-  getEventById(
-    eventId: string
-  ): Promise<{ event: RestaurantEvent; menuItems: EventMenuItem[] } | null>;
-  createEvent(input: UpsertEventInput): Promise<RestaurantEvent>;
-  updateEvent(
-    eventId: string,
-    input: UpsertEventInput
-  ): Promise<RestaurantEvent>;
-  updateEventStatus(
-    eventId: string,
-    status: EventStatus
-  ): Promise<RestaurantEvent>;
-  addEventMenuItem(
-    eventId: string,
-    input: AddEventMenuItemInput
-  ): Promise<EventMenuItem>;
-  updateEventMenuItem(
-    eventId: string,
-    itemId: string,
-    updates: Partial<
-      Pick<EventMenuItem, "name" | "pricePaise" | "availability" | "description">
-    >
-  ): Promise<EventMenuItem>;
-  removeEventMenuItem(eventId: string, itemId: string): Promise<void>;
-
-  // Waiter Assignments
-  listWaitersAndAssignments(): Promise<{
-    waiters: WaiterStaffProfile[];
-    assignments: WaiterAssignment[];
-  }>;
-  previewAssignmentConflicts(
-    input: CreateAssignmentInput
-  ): Promise<{ dates: string[]; conflicts: AssignmentConflict[] }>;
-  createAssignments(input: CreateAssignmentInput): Promise<WaiterAssignment[]>;
-  updateAssignment(
-    assignmentId: string,
-    updates: Partial<Pick<WaiterAssignment, "shiftType" | "zone" | "notes">>
-  ): Promise<WaiterAssignment>;
-  cancelAssignment(assignmentId: string): Promise<WaiterAssignment>;
-
-  // Customers & Analytics
-  listCustomersAndDining(): Promise<{
-    customers: CustomerProfile[];
-    orders: ManagerOrder[];
-  }>;
-  getCustomerById(
-    customerId: string
-  ): Promise<{ customer: CustomerProfile; orders: ManagerOrder[] } | null>;
-
-  // Active Orders & Discounts
-  listActiveOrders(): Promise<ManagerOrder[]>;
-  updateOrderStatus(
-    orderId: string,
-    status: ManagerOrderStatus
-  ): Promise<ManagerOrder>;
-  applyOrderDiscount(input: ApplyDiscountInput): Promise<ManagerOrder>;
-
-  // WhatsApp Broadcast (Demo Mode)
-  listWhatsAppState(): Promise<{
-    campaigns: WhatsAppCampaign[];
-    audiences: WhatsAppAudience[];
-    events: RestaurantEvent[];
-    sampleCustomerName: string;
-    restaurantName: string;
-  }>;
-  validateWhatsAppPlaceholders(messageContent: string): string[];
-  saveWhatsAppCampaign(
-    input: SaveWhatsAppCampaignInput,
-    targetStatus: "Draft" | "Scheduled"
-  ): Promise<WhatsAppCampaign>;
-  simulateSendCampaign(campaignId: string): Promise<WhatsAppCampaign>;
+  return [entry, ...activities].slice(0, 30);
 }
 
 function buildAudienceStats(
   customers: CustomerProfile[],
+  branchId: string,
   segment: WhatsAppAudienceSegment
 ): WhatsAppAudience {
-  const optedIn = customers.filter(
+  const branchCustomers = customers.filter(
+    (c) =>
+      c.currentBranchId === branchId ||
+      c.branchVisits.some((bv) => bv.branchId === branchId)
+  );
+  const optedIn = branchCustomers.filter(
     (c) => c.consent.whatsappOptIn === "opted-in"
   );
-  const optedOutCount = customers.length - optedIn.length;
+  const optedOutCount = branchCustomers.length - optedIn.length;
 
   let matched: CustomerProfile[] = [];
   let label = "All Opted-In Customers";
@@ -344,20 +324,26 @@ function buildAudienceStats(
       break;
     case "currently-dining":
       label = "Currently Dining Customers";
-      matched = optedIn.filter((c) => c.isCurrentlyDining);
+      matched = optedIn.filter(
+        (c) => c.isCurrentlyDining && c.currentBranchId === branchId
+      );
       break;
     case "recently-visited":
       label = "Recently Visited Customers";
       matched = optedIn.filter((c) => {
+        const bv = c.branchVisits.find((v) => v.branchId === branchId);
+        const refDate = bv?.lastVisitAt ?? c.lastVisitAt;
         const daysAgo =
-          (Date.now() - new Date(c.lastVisitAt).getTime()) /
-          (1000 * 60 * 60 * 24);
+          (Date.now() - new Date(refDate).getTime()) / (1000 * 60 * 60 * 24);
         return daysAgo <= 14;
       });
       break;
     case "frequent":
-      label = "Frequent Patrons (10+ Visits)";
-      matched = optedIn.filter((c) => c.totalVisits >= 10);
+      label = "Frequent Patrons (5+ Branch Visits)";
+      matched = optedIn.filter((c) => {
+        const bv = c.branchVisits.find((v) => v.branchId === branchId);
+        return (bv?.visits ?? 0) >= 5;
+      });
       break;
     case "veg-preference":
       label = "Vegetarian Preference";
@@ -390,40 +376,226 @@ function buildAudienceStats(
   };
 }
 
-class MockManagerService implements ManagerDataService {
-  async getDashboardSnapshot(): Promise<ManagerDashboardSnapshot> {
-    const state = getSharedStoreState();
-    const events = state.events.map((ev) => ({
-      ...ev,
-      status: resolveEffectiveEventStatus(ev),
-    }));
+export interface ManagerDataService {
+  getDashboardSnapshot(branchId: string): Promise<ManagerDashboardSnapshot>;
+  resetDemoState(): Promise<void>;
 
-    const availableFoodItems = state.foodItems.filter(
-      (f) => !f.isArchived && f.availability === "available"
+  // Branches
+  listAuthorizedBranches(): Promise<{
+    branches: RestaurantBranch[];
+    tableCounts: Record<string, number>;
+    waiterCounts: Record<string, number>;
+  }>;
+  createBranch(input: UpsertBranchInput): Promise<RestaurantBranch>;
+  updateBranch(
+    branchId: string,
+    input: UpsertBranchInput
+  ): Promise<RestaurantBranch>;
+  updateBranchStatus(
+    branchId: string,
+    status: BranchStatus
+  ): Promise<RestaurantBranch>;
+
+  // Tables
+  listTables(
+    branchId: string,
+    includeArchived?: boolean
+  ): Promise<RestaurantTable[]>;
+  getTableOverview(branchId: string): Promise<TableOverviewItem[]>;
+  createTable(
+    branchId: string,
+    input: UpsertTableInput
+  ): Promise<RestaurantTable>;
+  updateTable(
+    branchId: string,
+    tableId: string,
+    input: Omit<UpsertTableInput, "status">
+  ): Promise<RestaurantTable>;
+  updateTableStatus(
+    branchId: string,
+    tableId: string,
+    status: TableStatus
+  ): Promise<RestaurantTable>;
+  archiveTable(branchId: string, tableId: string): Promise<RestaurantTable>;
+  restoreTable(branchId: string, tableId: string): Promise<RestaurantTable>;
+
+  // Food Menu (branch-aware pricing & availability)
+  listFoodItems(
+    branchId: string,
+    includeArchived?: boolean
+  ): Promise<FoodItem[]>;
+  createFoodItem(branchId: string, input: UpsertFoodInput): Promise<FoodItem>;
+  updateFoodItem(
+    branchId: string,
+    foodId: string,
+    input: UpsertFoodInput
+  ): Promise<FoodItem>;
+  updateFoodAvailability(
+    branchId: string,
+    foodId: string,
+    availability: FoodAvailability
+  ): Promise<FoodItem>;
+  archiveFoodItem(branchId: string, foodId: string): Promise<FoodItem>;
+  restoreFoodItem(branchId: string, foodId: string): Promise<FoodItem>;
+
+  // Events & Event Menus (branch-scoped)
+  listEvents(branchId: string): Promise<RestaurantEvent[]>;
+  getEventById(
+    branchId: string,
+    eventId: string
+  ): Promise<{ event: RestaurantEvent; menuItems: EventMenuItem[] } | null>;
+  createEvent(
+    branchId: string,
+    input: UpsertEventInput
+  ): Promise<RestaurantEvent>;
+  updateEvent(
+    branchId: string,
+    eventId: string,
+    input: UpsertEventInput
+  ): Promise<RestaurantEvent>;
+  updateEventStatus(
+    branchId: string,
+    eventId: string,
+    status: EventStatus
+  ): Promise<RestaurantEvent>;
+  addEventMenuItem(
+    branchId: string,
+    eventId: string,
+    input: AddEventMenuItemInput
+  ): Promise<EventMenuItem>;
+  updateEventMenuItem(
+    branchId: string,
+    eventId: string,
+    itemId: string,
+    updates: Partial<
+      Pick<EventMenuItem, "name" | "pricePaise" | "availability" | "description">
+    >
+  ): Promise<EventMenuItem>;
+  removeEventMenuItem(
+    branchId: string,
+    eventId: string,
+    itemId: string
+  ): Promise<void>;
+
+  // Waiter Assignments (branch-scoped)
+  listWaitersAndAssignments(branchId: string): Promise<{
+    waiters: WaiterStaffProfile[];
+    assignments: WaiterAssignment[];
+  }>;
+  previewAssignmentConflicts(
+    branchId: string,
+    input: CreateAssignmentInput
+  ): Promise<{ dates: string[]; conflicts: AssignmentConflict[] }>;
+  createAssignments(
+    branchId: string,
+    input: CreateAssignmentInput
+  ): Promise<WaiterAssignment[]>;
+  updateAssignment(
+    branchId: string,
+    assignmentId: string,
+    updates: Partial<Pick<WaiterAssignment, "shiftType" | "zone" | "notes">>
+  ): Promise<WaiterAssignment>;
+  cancelAssignment(
+    branchId: string,
+    assignmentId: string
+  ): Promise<WaiterAssignment>;
+
+  // Customers & Analytics (branch-scoped visits & orders)
+  listCustomersAndDining(branchId: string): Promise<{
+    customers: CustomerProfile[];
+    orders: ManagerOrder[];
+  }>;
+  getCustomerById(
+    branchId: string,
+    customerId: string
+  ): Promise<{ customer: CustomerProfile; orders: ManagerOrder[] } | null>;
+
+  // Active Orders & Discounts (branch-scoped)
+  listActiveOrders(branchId: string): Promise<ManagerOrder[]>;
+  updateOrderStatus(
+    branchId: string,
+    orderId: string,
+    status: ManagerOrderStatus
+  ): Promise<ManagerOrder>;
+  applyOrderDiscount(
+    branchId: string,
+    input: ApplyDiscountInput
+  ): Promise<ManagerOrder>;
+
+  // WhatsApp Broadcast (branch-scoped)
+  listWhatsAppState(branchId: string): Promise<{
+    campaigns: WhatsAppCampaign[];
+    audiences: WhatsAppAudience[];
+    events: RestaurantEvent[];
+    sampleCustomerName: string;
+    restaurantName: string;
+  }>;
+  validateWhatsAppPlaceholders(messageContent: string): string[];
+  saveWhatsAppCampaign(
+    branchId: string,
+    input: SaveWhatsAppCampaignInput,
+    targetStatus: "Draft" | "Scheduled"
+  ): Promise<WhatsAppCampaign>;
+  simulateSendCampaign(
+    branchId: string,
+    campaignId: string
+  ): Promise<WhatsAppCampaign>;
+}
+
+class MockManagerService implements ManagerDataService {
+  async getDashboardSnapshot(
+    branchId: string
+  ): Promise<ManagerDashboardSnapshot> {
+    const state = getSharedStoreState();
+    const branch = assertAuthorizedBranch(state, branchId);
+
+    const branchFood = state.foodItems
+      .filter((f) => !f.isArchived)
+      .map((f) => resolveBranchFoodItem(state, branchId, f));
+
+    const availableFoodItems = branchFood.filter(
+      (f) => f.availability === "available"
     ).length;
 
-    const activeOrdersList = state.orders.filter((o) => o.status !== "Served");
-    const todaySalesPaise = state.orders.reduce(
+    const branchOrders = state.orders.filter((o) => o.branchId === branchId);
+    const activeOrdersList = branchOrders.filter((o) => o.status !== "Served");
+    const todaySalesPaise = branchOrders.reduce(
       (sum, o) => sum + o.totalPaise,
       0
     );
 
-    const activeWaitersCount = state.waiters.filter(
+    const branchWaiters = state.waiters.filter((w) => w.branchId === branchId);
+    const activeWaitersCount = branchWaiters.filter(
       (w) => w.availabilityStatus === "Available"
     ).length;
 
-    const ongoingEventsCount = events.filter(
+    const branchEvents = state.events
+      .filter((e) => e.branchId === branchId)
+      .map((ev) => ({
+        ...ev,
+        status: resolveEffectiveEventStatus(ev),
+      }));
+
+    const ongoingEventsCount = branchEvents.filter(
       (e) => e.status === "Active"
     ).length;
 
-    const diningSessions = state.customers
-      .filter((c) => c.isCurrentlyDining)
-      .map((customer) => {
-        const order =
-          state.orders.find((o) => o.customerId === customer.id) ??
-          state.orders[0];
+    const branchTables = state.tables.filter(
+      (t) => t.branchId === branchId && !t.isArchived
+    );
+    const availableTablesCount = branchTables.filter(
+      (t) => t.status === "available"
+    ).length;
+
+    const diningSessions = branchOrders
+      .filter((o) => o.diningSessionActive)
+      .map((order) => {
+        const customer =
+          state.customers.find((c) => c.id === order.customerId) ??
+          state.customers[0];
         return {
-          sessionId: `sess_${customer.id}`,
+          sessionId: `sess_${order.id}`,
+          branchId,
           customer,
           order,
           tableNumber: order.tableNumber,
@@ -432,42 +604,61 @@ class MockManagerService implements ManagerDataService {
         };
       });
 
-    const trendingItems = [...state.foodItems]
-      .filter((item) => !item.isArchived)
+    const trendingItems = [...branchFood]
       .sort((a, b) => b.ordersToday - a.ordersToday)
       .slice(0, 5);
 
     const todayStr = new Date().toISOString().slice(0, 10);
     const todayAssignments = state.assignments.filter(
       (a) =>
+        a.branchId === branchId &&
         a.status === "Active" &&
         (a.date === todayStr || a.date === "2026-11-28")
     );
 
+    const branchCustomersCount = state.customers.filter(
+      (c) =>
+        c.currentBranchId === branchId ||
+        c.branchVisits.some((bv) => bv.branchId === branchId)
+    ).length;
+
     return {
-      restaurant: state.restaurant,
-      manager: state.manager,
+      restaurant: {
+        ...state.restaurant,
+        branch: branch.name,
+      },
+      branch,
+      manager: {
+        ...state.manager,
+        branch: branch.name,
+      },
       stats: {
         totalCustomersToday: Math.max(
           diningSessions.length,
-          state.customers.length
+          branchCustomersCount
         ),
         activeOrders: activeOrdersList.length,
         availableFoodItems,
         currentlyActiveWaiters: activeWaitersCount,
         ongoingEvents: ongoingEventsCount,
         totalSalesTodayPaise: todaySalesPaise,
+        availableTablesCount,
+        totalTablesCount: branchTables.length,
       },
       diningSessions,
-      recentOrders: state.orders,
+      recentOrders: branchOrders,
       trendingItems,
-      upcomingAndActiveEvents: events.filter(
+      upcomingAndActiveEvents: branchEvents.filter(
         (e) => e.status === "Active" || e.status === "Scheduled"
       ),
-      waiters: state.waiters,
+      waiters: branchWaiters,
       todayAssignments,
-      recentActivities: state.activities,
-      notifications: state.notifications,
+      recentActivities: state.activities.filter(
+        (a) => a.branchId === branchId
+      ),
+      notifications: state.notifications.filter(
+        (n) => n.branchId === branchId
+      ),
     };
   }
 
@@ -475,14 +666,500 @@ class MockManagerService implements ManagerDataService {
     resetSharedStoreState();
   }
 
-  async listFoodItems(includeArchived = false): Promise<FoodItem[]> {
+  async listAuthorizedBranches(): Promise<{
+    branches: RestaurantBranch[];
+    tableCounts: Record<string, number>;
+    waiterCounts: Record<string, number>;
+  }> {
     const state = getSharedStoreState();
-    return state.foodItems.filter((item) =>
-      includeArchived ? true : !item.isArchived
+    const authorized = state.branches.filter((b) =>
+      state.manager.authorizedBranchIds.includes(b.id)
+    );
+
+    const tableCounts: Record<string, number> = {};
+    const waiterCounts: Record<string, number> = {};
+
+    authorized.forEach((b) => {
+      tableCounts[b.id] = state.tables.filter(
+        (t) => t.branchId === b.id && !t.isArchived
+      ).length;
+      waiterCounts[b.id] = state.waiters.filter(
+        (w) => w.branchId === b.id && w.availabilityStatus === "Available"
+      ).length;
+    });
+
+    return {
+      branches: authorized,
+      tableCounts,
+      waiterCounts,
+    };
+  }
+
+  async createBranch(input: UpsertBranchInput): Promise<RestaurantBranch> {
+    if (!input.name.trim() || !input.code.trim() || !input.address.trim()) {
+      throw new ManagerDomainError(
+        "VALIDATION",
+        "Branch name, code, and address are required."
+      );
+    }
+
+    const state = getSharedStoreState();
+    const duplicateCode = state.branches.some(
+      (b) => b.code.toLowerCase() === input.code.trim().toLowerCase()
+    );
+    if (duplicateCode) {
+      throw new ManagerDomainError(
+        "DUPLICATE_CODE",
+        "A branch with this branch code already exists."
+      );
+    }
+
+    const branchId = `br_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+    const created: RestaurantBranch = {
+      id: branchId,
+      name: input.name.trim(),
+      code: input.code.trim().toUpperCase(),
+      address: input.address.trim(),
+      contactNumber: input.contactNumber?.trim() || undefined,
+      managerId: state.manager.id,
+      status: input.status,
+      isDefault: false,
+    };
+
+    // Seed starter tables for the newly created branch so Table Management works immediately
+    const starterTables: RestaurantTable[] = [1, 2, 3, 4].map((num) => ({
+      id: `tbl_${branchId}_${num}`,
+      branchId,
+      tableNumber: `T-0${num}`,
+      capacity: num % 2 === 0 ? 4 : 2,
+      type: "indoor",
+      floorSection: "Main Hall",
+      status: "available",
+      isArchived: false,
+    }));
+
+    updateSharedStoreState((s) => ({
+      ...s,
+      branches: [...s.branches, created],
+      tables: [...s.tables, ...starterTables],
+      manager: {
+        ...s.manager,
+        authorizedBranchIds: [...s.manager.authorizedBranchIds, branchId],
+      },
+      activities: appendActivity(
+        s.activities,
+        branchId,
+        "Branch Added",
+        `Created branch ${created.name} (${created.code}).`,
+        "branch"
+      ),
+    }));
+
+    return created;
+  }
+
+  async updateBranch(
+    branchId: string,
+    input: UpsertBranchInput
+  ): Promise<RestaurantBranch> {
+    const state = getSharedStoreState();
+    const existing = assertAuthorizedBranch(state, branchId);
+    if (!input.name.trim() || !input.code.trim() || !input.address.trim()) {
+      throw new ManagerDomainError(
+        "VALIDATION",
+        "Branch name, code, and address are required."
+      );
+    }
+
+    const updated: RestaurantBranch = {
+      ...existing,
+      name: input.name.trim(),
+      code: input.code.trim().toUpperCase(),
+      address: input.address.trim(),
+      contactNumber: input.contactNumber?.trim() || undefined,
+      status: input.status,
+    };
+
+    updateSharedStoreState((s) => ({
+      ...s,
+      branches: s.branches.map((b) => (b.id === branchId ? updated : b)),
+      activities: appendActivity(
+        s.activities,
+        branchId,
+        "Branch Updated",
+        `Updated details for ${updated.name}.`,
+        "branch"
+      ),
+    }));
+
+    return updated;
+  }
+
+  async updateBranchStatus(
+    branchId: string,
+    status: BranchStatus
+  ): Promise<RestaurantBranch> {
+    const state = getSharedStoreState();
+    const existing = assertAuthorizedBranch(state, branchId);
+
+    if (existing.isDefault && status !== "active") {
+      throw new ManagerDomainError(
+        "DEFAULT_BRANCH",
+        "The default primary branch cannot be deactivated."
+      );
+    }
+
+    const updated: RestaurantBranch = { ...existing, status };
+    updateSharedStoreState((s) => ({
+      ...s,
+      branches: s.branches.map((b) => (b.id === branchId ? updated : b)),
+      activities: appendActivity(
+        s.activities,
+        branchId,
+        "Branch Status Changed",
+        `${updated.name} marked ${status.replace("_", " ")}.`,
+        "branch"
+      ),
+    }));
+
+    return updated;
+  }
+
+  async listTables(
+    branchId: string,
+    includeArchived = false
+  ): Promise<RestaurantTable[]> {
+    const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
+    return state.tables.filter(
+      (t) =>
+        t.branchId === branchId && (includeArchived ? true : !t.isArchived)
     );
   }
 
-  async createFoodItem(input: UpsertFoodInput): Promise<FoodItem> {
+  async getTableOverview(branchId: string): Promise<TableOverviewItem[]> {
+    const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
+
+    const tables = state.tables.filter(
+      (t) => t.branchId === branchId && !t.isArchived
+    );
+
+    return tables.map((table) => {
+      const activeOrder = table.activeOrderId
+        ? state.orders.find(
+            (o) => o.id === table.activeOrderId && o.branchId === branchId
+          )
+        : state.orders.find(
+            (o) =>
+              o.branchId === branchId &&
+              o.tableId === table.id &&
+              o.diningSessionActive
+          );
+
+      const customer = activeOrder
+        ? state.customers.find((c) => c.id === activeOrder.customerId)
+        : undefined;
+
+      const durationMinutes = activeOrder
+        ? Math.max(
+            4,
+            Math.round(
+              (Date.now() - new Date(activeOrder.createdAt).getTime()) / 60_000
+            )
+          )
+        : undefined;
+
+      return {
+        table,
+        activeOrder,
+        customer,
+        durationMinutes:
+          durationMinutes !== undefined && durationMinutes < 600
+            ? durationMinutes
+            : activeOrder
+              ? 24
+              : undefined,
+      };
+    });
+  }
+
+  async createTable(
+    branchId: string,
+    input: UpsertTableInput
+  ): Promise<RestaurantTable> {
+    const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
+
+    const normalizedNum = input.tableNumber.trim().toUpperCase();
+    if (!normalizedNum) {
+      throw new ManagerDomainError(
+        "VALIDATION",
+        "Table number or name is mandatory."
+      );
+    }
+    if (!Number.isFinite(input.capacity) || input.capacity <= 0) {
+      throw new ManagerDomainError(
+        "VALIDATION",
+        "Seating capacity must be greater than zero."
+      );
+    }
+
+    const duplicate = state.tables.some(
+      (t) =>
+        t.branchId === branchId &&
+        !t.isArchived &&
+        t.tableNumber.trim().toUpperCase() === normalizedNum
+    );
+    if (duplicate) {
+      throw new ManagerDomainError(
+        "DUPLICATE_TABLE",
+        `Table "${normalizedNum}" already exists in this branch.`
+      );
+    }
+
+    const created: RestaurantTable = {
+      id: `tbl_${branchId}_${Date.now()}`,
+      branchId,
+      tableNumber: normalizedNum,
+      capacity: Math.round(input.capacity),
+      type: input.type,
+      floorSection: input.floorSection?.trim() || "Main Hall",
+      description: input.description?.trim() || undefined,
+      status: input.status === "occupied" ? "available" : input.status,
+      isArchived: false,
+    };
+
+    updateSharedStoreState((s) => ({
+      ...s,
+      tables: [...s.tables, created],
+      activities: appendActivity(
+        s.activities,
+        branchId,
+        "Table Added",
+        `Added table ${created.tableNumber} (${created.capacity} seats, ${created.type}).`,
+        "table"
+      ),
+    }));
+
+    return created;
+  }
+
+  async updateTable(
+    branchId: string,
+    tableId: string,
+    input: Omit<UpsertTableInput, "status">
+  ): Promise<RestaurantTable> {
+    const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
+
+    const existing = state.tables.find(
+      (t) => t.id === tableId && t.branchId === branchId
+    );
+    if (!existing) {
+      throw new ManagerDomainError("NOT_FOUND", "Table not found.");
+    }
+
+    const normalizedNum = input.tableNumber.trim().toUpperCase();
+    if (!normalizedNum) {
+      throw new ManagerDomainError(
+        "VALIDATION",
+        "Table number or name is mandatory."
+      );
+    }
+    if (!Number.isFinite(input.capacity) || input.capacity <= 0) {
+      throw new ManagerDomainError(
+        "VALIDATION",
+        "Seating capacity must be greater than zero."
+      );
+    }
+
+    const duplicate = state.tables.some(
+      (t) =>
+        t.id !== tableId &&
+        t.branchId === branchId &&
+        !t.isArchived &&
+        t.tableNumber.trim().toUpperCase() === normalizedNum
+    );
+    if (duplicate) {
+      throw new ManagerDomainError(
+        "DUPLICATE_TABLE",
+        `Table "${normalizedNum}" already exists in this branch.`
+      );
+    }
+
+    const updated: RestaurantTable = {
+      ...existing,
+      tableNumber: normalizedNum,
+      capacity: Math.round(input.capacity),
+      type: input.type,
+      floorSection: input.floorSection?.trim() || existing.floorSection,
+      description: input.description?.trim() || undefined,
+    };
+
+    updateSharedStoreState((s) => ({
+      ...s,
+      tables: s.tables.map((t) => (t.id === tableId ? updated : t)),
+      activities: appendActivity(
+        s.activities,
+        branchId,
+        "Table Updated",
+        `Updated table ${updated.tableNumber}.`,
+        "table"
+      ),
+    }));
+
+    return updated;
+  }
+
+  async updateTableStatus(
+    branchId: string,
+    tableId: string,
+    nextStatus: TableStatus
+  ): Promise<RestaurantTable> {
+    const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
+
+    const existing = state.tables.find(
+      (t) => t.id === tableId && t.branchId === branchId
+    );
+    if (!existing) {
+      throw new ManagerDomainError("NOT_FOUND", "Table not found.");
+    }
+
+    const hasActiveOrder = Boolean(
+      existing.activeOrderId &&
+        state.orders.some(
+          (o) => o.id === existing.activeOrderId && o.diningSessionActive
+        )
+    );
+
+    if (hasActiveOrder && nextStatus === "available") {
+      throw new ManagerDomainError(
+        "ACTIVE_SESSION",
+        "Close the active dining session (transition to Cleaning) before marking this table Available."
+      );
+    }
+
+    const updated: RestaurantTable = {
+      ...existing,
+      status: nextStatus,
+      activeOrderId:
+        nextStatus === "available" || nextStatus === "cleaning"
+          ? undefined
+          : existing.activeOrderId,
+    };
+
+    updateSharedStoreState((s) => ({
+      ...s,
+      tables: s.tables.map((t) => (t.id === tableId ? updated : t)),
+      activities: appendActivity(
+        s.activities,
+        branchId,
+        "Table Status Updated",
+        `Table ${updated.tableNumber} marked ${nextStatus.replaceAll("_", " ")}.`,
+        "table"
+      ),
+    }));
+
+    return updated;
+  }
+
+  async archiveTable(
+    branchId: string,
+    tableId: string
+  ): Promise<RestaurantTable> {
+    const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
+
+    const existing = state.tables.find(
+      (t) => t.id === tableId && t.branchId === branchId
+    );
+    if (!existing) {
+      throw new ManagerDomainError("NOT_FOUND", "Table not found.");
+    }
+
+    if (existing.status === "occupied" || existing.activeOrderId) {
+      throw new ManagerDomainError(
+        "TABLE_OCCUPIED",
+        `Table ${existing.tableNumber} is currently occupied or linked to an active order and cannot be removed.`
+      );
+    }
+
+    if (existing.status === "reserved") {
+      throw new ManagerDomainError(
+        "TABLE_RESERVED",
+        `Table ${existing.tableNumber} is reserved. Cancel or release the reservation before archiving.`
+      );
+    }
+
+    const archived: RestaurantTable = {
+      ...existing,
+      isArchived: true,
+      status: "out_of_service",
+    };
+
+    updateSharedStoreState((s) => ({
+      ...s,
+      tables: s.tables.map((t) => (t.id === tableId ? archived : t)),
+      activities: appendActivity(
+        s.activities,
+        branchId,
+        "Table Archived",
+        `Archived table ${archived.tableNumber} while preserving historical order records.`,
+        "table"
+      ),
+    }));
+
+    return archived;
+  }
+
+  async restoreTable(
+    branchId: string,
+    tableId: string
+  ): Promise<RestaurantTable> {
+    const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
+
+    const existing = state.tables.find(
+      (t) => t.id === tableId && t.branchId === branchId
+    );
+    if (!existing) {
+      throw new ManagerDomainError("NOT_FOUND", "Table not found.");
+    }
+
+    const restored: RestaurantTable = {
+      ...existing,
+      isArchived: false,
+      status: "available",
+    };
+
+    updateSharedStoreState((s) => ({
+      ...s,
+      tables: s.tables.map((t) => (t.id === tableId ? restored : t)),
+    }));
+
+    return restored;
+  }
+
+  async listFoodItems(
+    branchId: string,
+    includeArchived = false
+  ): Promise<FoodItem[]> {
+    const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
+    return state.foodItems
+      .filter((item) => (includeArchived ? true : !item.isArchived))
+      .map((item) => resolveBranchFoodItem(state, branchId, item));
+  }
+
+  async createFoodItem(
+    branchId: string,
+    input: UpsertFoodInput
+  ): Promise<FoodItem> {
+    const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
+
     const trimmedName = input.name.trim();
     const trimmedDesc = input.description.trim();
 
@@ -531,13 +1208,23 @@ class MockManagerService implements ManagerDataService {
       updatedAt: now,
     };
 
-    updateSharedStoreState((state) => ({
-      ...state,
-      foodItems: [created, ...state.foodItems],
+    updateSharedStoreState((s) => ({
+      ...s,
+      foodItems: [created, ...s.foodItems],
+      branchFoodOverrides: [
+        ...s.branchFoodOverrides,
+        {
+          branchId,
+          foodItemId: created.id,
+          pricePaise: created.pricePaise,
+          availability: created.availability,
+        },
+      ],
       activities: appendActivity(
-        state.activities,
+        s.activities,
+        branchId,
         "Menu Item Added",
-        `Added ${created.name} (${created.category}) to main menu.`,
+        `Added ${created.name} (${created.category}) to menu.`,
         "menu"
       ),
     }));
@@ -546,9 +1233,13 @@ class MockManagerService implements ManagerDataService {
   }
 
   async updateFoodItem(
+    branchId: string,
     foodId: string,
     input: UpsertFoodInput
   ): Promise<FoodItem> {
+    const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
+
     if (!input.name.trim()) {
       throw new ManagerDomainError("VALIDATION", "Food name is mandatory.");
     }
@@ -565,150 +1256,194 @@ class MockManagerService implements ManagerDataService {
       );
     }
 
-    let updatedItem: FoodItem | null = null;
-    updateSharedStoreState((state) => ({
-      ...state,
-      foodItems: state.foodItems.map((item) => {
-        if (item.id !== foodId) return item;
-        updatedItem = {
-          ...item,
-          name: input.name.trim(),
-          description: input.description.trim(),
-          category: input.category,
-          pricePaise: Math.round(input.pricePaise),
-          image: input.image?.trim() || item.image,
-          dietary: input.dietary,
-          ingredients: input.ingredients.filter(Boolean),
-          prepTimeMinutes: Math.max(1, Math.round(input.prepTimeMinutes || 12)),
-          spiceLevel: input.spiceLevel,
-          customizationOptions: input.customizationOptions.filter(Boolean),
-          availability: input.availability,
-          isBudgetFriendly: input.pricePaise <= 32000,
-          isDessert: input.category === "Desserts",
-          updatedAt: new Date().toISOString(),
-        };
-        return updatedItem;
-      }),
+    const existing = state.foodItems.find((i) => i.id === foodId);
+    if (!existing) {
+      throw new ManagerDomainError("NOT_FOUND", "Food item not found.");
+    }
+
+    const updatedItem: FoodItem = {
+      ...existing,
+      name: input.name.trim(),
+      description: input.description.trim(),
+      category: input.category,
+      image: input.image?.trim() || existing.image,
+      dietary: input.dietary,
+      ingredients: input.ingredients.filter(Boolean),
+      prepTimeMinutes: Math.max(1, Math.round(input.prepTimeMinutes || 12)),
+      spiceLevel: input.spiceLevel,
+      customizationOptions: input.customizationOptions.filter(Boolean),
+      isDessert: input.category === "Desserts",
+      updatedAt: new Date().toISOString(),
+    };
+
+    const nextOverride = {
+      branchId,
+      foodItemId: foodId,
+      pricePaise: Math.round(input.pricePaise),
+      availability: input.availability,
+    };
+
+    updateSharedStoreState((s) => {
+      const hasOverride = s.branchFoodOverrides.some(
+        (o) => o.branchId === branchId && o.foodItemId === foodId
+      );
+      return {
+        ...s,
+        foodItems: s.foodItems.map((item) =>
+          item.id === foodId ? updatedItem : item
+        ),
+        branchFoodOverrides: hasOverride
+          ? s.branchFoodOverrides.map((o) =>
+              o.branchId === branchId && o.foodItemId === foodId
+                ? nextOverride
+                : o
+            )
+          : [...s.branchFoodOverrides, nextOverride],
+        activities: appendActivity(
+          s.activities,
+          branchId,
+          "Menu Item Updated",
+          `Updated ${updatedItem.name} for this branch.`,
+          "menu"
+        ),
+      };
+    });
+
+    return {
+      ...updatedItem,
+      pricePaise: nextOverride.pricePaise,
+      availability: nextOverride.availability,
+    };
+  }
+
+  async updateFoodAvailability(
+    branchId: string,
+    foodId: string,
+    availability: FoodAvailability
+  ): Promise<FoodItem> {
+    const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
+
+    const base = state.foodItems.find((f) => f.id === foodId);
+    if (!base) {
+      throw new ManagerDomainError("NOT_FOUND", "Food item not found.");
+    }
+    const resolved = resolveBranchFoodItem(state, branchId, base);
+    const nextOverride = {
+      branchId,
+      foodItemId: foodId,
+      pricePaise: resolved.pricePaise,
+      availability,
+    };
+
+    updateSharedStoreState((s) => {
+      const hasOverride = s.branchFoodOverrides.some(
+        (o) => o.branchId === branchId && o.foodItemId === foodId
+      );
+      return {
+        ...s,
+        branchFoodOverrides: hasOverride
+          ? s.branchFoodOverrides.map((o) =>
+              o.branchId === branchId && o.foodItemId === foodId
+                ? nextOverride
+                : o
+            )
+          : [...s.branchFoodOverrides, nextOverride],
+        activities: appendActivity(
+          s.activities,
+          branchId,
+          "Availability Updated",
+          `Marked ${base.name} as ${availability}.`,
+          "menu"
+        ),
+      };
+    });
+
+    return {
+      ...resolved,
+      availability,
+    };
+  }
+
+  async archiveFoodItem(branchId: string, foodId: string): Promise<FoodItem> {
+    const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
+
+    const existing = state.foodItems.find((f) => f.id === foodId);
+    if (!existing) {
+      throw new ManagerDomainError("NOT_FOUND", "Food item not found.");
+    }
+
+    const archived: FoodItem = {
+      ...existing,
+      isArchived: true,
+      availability: "unavailable",
+      updatedAt: new Date().toISOString(),
+    };
+
+    updateSharedStoreState((s) => ({
+      ...s,
+      foodItems: s.foodItems.map((item) =>
+        item.id === foodId ? archived : item
+      ),
       activities: appendActivity(
-        state.activities,
-        "Menu Item Updated",
-        `Updated details for ${input.name.trim()}.`,
+        s.activities,
+        branchId,
+        "Menu Item Archived",
+        `Archived ${archived.name} while preserving historical order records.`,
         "menu"
       ),
     }));
 
-    if (!updatedItem) {
-      throw new ManagerDomainError("NOT_FOUND", "Food item not found.");
-    }
-    return updatedItem;
+    return archived;
   }
 
-  async updateFoodAvailability(
-    foodId: string,
-    availability: FoodAvailability
-  ): Promise<FoodItem> {
-    let updatedItem: FoodItem | null = null;
-    updateSharedStoreState((state) => {
-      const nextFood = state.foodItems.map((item) => {
-        if (item.id !== foodId) return item;
-        updatedItem = {
-          ...item,
-          availability,
-          updatedAt: new Date().toISOString(),
-        };
-        return updatedItem;
-      });
-      return {
-        ...state,
-        foodItems: nextFood,
-        activities: updatedItem
-          ? appendActivity(
-              state.activities,
-              "Availability Updated",
-              `Marked ${updatedItem.name} as ${availability}.`,
-              "menu"
-            )
-          : state.activities,
-      };
-    });
-
-    if (!updatedItem) {
-      throw new ManagerDomainError("NOT_FOUND", "Food item not found.");
-    }
-    return updatedItem;
-  }
-
-  async archiveFoodItem(foodId: string): Promise<FoodItem> {
-    let archivedItem: FoodItem | null = null;
-    updateSharedStoreState((state) => {
-      const nextFood = state.foodItems.map((item) => {
-        if (item.id !== foodId) return item;
-        archivedItem = {
-          ...item,
-          isArchived: true,
-          availability: "unavailable",
-          updatedAt: new Date().toISOString(),
-        };
-        return archivedItem;
-      });
-      return {
-        ...state,
-        foodItems: nextFood,
-        activities: archivedItem
-          ? appendActivity(
-              state.activities,
-              "Menu Item Archived",
-              `Archived ${archivedItem.name} while preserving historical order records.`,
-              "menu"
-            )
-          : state.activities,
-      };
-    });
-
-    if (!archivedItem) {
-      throw new ManagerDomainError("NOT_FOUND", "Food item not found.");
-    }
-    return archivedItem;
-  }
-
-  async restoreFoodItem(foodId: string): Promise<FoodItem> {
-    let restoredItem: FoodItem | null = null;
-    updateSharedStoreState((state) => {
-      const nextFood = state.foodItems.map((item) => {
-        if (item.id !== foodId) return item;
-        restoredItem = {
-          ...item,
-          isArchived: false,
-          availability: "available",
-          updatedAt: new Date().toISOString(),
-        };
-        return restoredItem;
-      });
-      return {
-        ...state,
-        foodItems: nextFood,
-      };
-    });
-
-    if (!restoredItem) {
-      throw new ManagerDomainError("NOT_FOUND", "Food item not found.");
-    }
-    return restoredItem;
-  }
-
-  async listEvents(): Promise<RestaurantEvent[]> {
+  async restoreFoodItem(branchId: string, foodId: string): Promise<FoodItem> {
     const state = getSharedStoreState();
-    return state.events.map((ev) => ({
-      ...ev,
-      status: resolveEffectiveEventStatus(ev),
+    assertAuthorizedBranch(state, branchId);
+
+    const existing = state.foodItems.find((f) => f.id === foodId);
+    if (!existing) {
+      throw new ManagerDomainError("NOT_FOUND", "Food item not found.");
+    }
+
+    const restored: FoodItem = {
+      ...existing,
+      isArchived: false,
+      availability: "available",
+      updatedAt: new Date().toISOString(),
+    };
+
+    updateSharedStoreState((s) => ({
+      ...s,
+      foodItems: s.foodItems.map((item) =>
+        item.id === foodId ? restored : item
+      ),
     }));
+
+    return restored;
+  }
+
+  async listEvents(branchId: string): Promise<RestaurantEvent[]> {
+    const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
+    return state.events
+      .filter((ev) => ev.branchId === branchId)
+      .map((ev) => ({
+        ...ev,
+        status: resolveEffectiveEventStatus(ev),
+      }));
   }
 
   async getEventById(
+    branchId: string,
     eventId: string
   ): Promise<{ event: RestaurantEvent; menuItems: EventMenuItem[] } | null> {
     const state = getSharedStoreState();
-    const raw = state.events.find((e) => e.id === eventId);
+    assertAuthorizedBranch(state, branchId);
+    const raw = state.events.find(
+      (e) => e.id === eventId && e.branchId === branchId
+    );
     if (!raw) return null;
 
     return {
@@ -716,11 +1451,19 @@ class MockManagerService implements ManagerDataService {
         ...raw,
         status: resolveEffectiveEventStatus(raw),
       },
-      menuItems: state.eventMenuItems.filter((item) => item.eventId === eventId),
+      menuItems: state.eventMenuItems.filter(
+        (item) => item.eventId === eventId
+      ),
     };
   }
 
-  async createEvent(input: UpsertEventInput): Promise<RestaurantEvent> {
+  async createEvent(
+    branchId: string,
+    input: UpsertEventInput
+  ): Promise<RestaurantEvent> {
+    const state = getSharedStoreState();
+    const branch = assertAuthorizedBranch(state, branchId);
+
     if (!input.name.trim()) {
       throw new ManagerDomainError("VALIDATION", "Event name is required.");
     }
@@ -748,6 +1491,7 @@ class MockManagerService implements ManagerDataService {
 
     const created: RestaurantEvent = {
       id: `evt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      branchId,
       name: input.name.trim(),
       description: input.description.trim(),
       bannerImage: input.bannerImage?.trim() || "/images/dining-experience.jpg",
@@ -756,18 +1500,19 @@ class MockManagerService implements ManagerDataService {
       endDate: input.endDate,
       startTime: input.startTime,
       endTime: input.endTime,
-      branch: input.branch.trim() || "Durgapur",
+      branch: branch.name,
       status: input.status,
       expectedPopularity: Math.min(100, Math.max(10, input.expectedPopularity)),
       actualPopularity: input.status === "Active" ? 80 : 0,
       createdAt: new Date().toISOString(),
     };
 
-    updateSharedStoreState((state) => ({
-      ...state,
-      events: [created, ...state.events],
+    updateSharedStoreState((s) => ({
+      ...s,
+      events: [created, ...s.events],
       activities: appendActivity(
-        state.activities,
+        s.activities,
+        branchId,
         "Event Created",
         `Created ${created.name} (${created.status}).`,
         "event"
@@ -781,9 +1526,13 @@ class MockManagerService implements ManagerDataService {
   }
 
   async updateEvent(
+    branchId: string,
     eventId: string,
     input: UpsertEventInput
   ): Promise<RestaurantEvent> {
+    const state = getSharedStoreState();
+    const branch = assertAuthorizedBranch(state, branchId);
+
     if (input.endDate < input.startDate) {
       throw new ManagerDomainError(
         "VALIDATION",
@@ -791,8 +1540,9 @@ class MockManagerService implements ManagerDataService {
       );
     }
 
-    const currentState = getSharedStoreState();
-    const existing = currentState.events.find((ev) => ev.id === eventId);
+    const existing = state.events.find(
+      (ev) => ev.id === eventId && ev.branchId === branchId
+    );
     if (!existing) {
       throw new ManagerDomainError("NOT_FOUND", "Event not found.");
     }
@@ -807,14 +1557,14 @@ class MockManagerService implements ManagerDataService {
       endDate: input.endDate,
       startTime: input.startTime,
       endTime: input.endTime,
-      branch: input.branch.trim() || existing.branch,
+      branch: branch.name,
       status: input.status,
       expectedPopularity: input.expectedPopularity,
     };
 
-    updateSharedStoreState((state) => ({
-      ...state,
-      events: state.events.map((ev) => (ev.id === eventId ? updated : ev)),
+    updateSharedStoreState((s) => ({
+      ...s,
+      events: s.events.map((ev) => (ev.id === eventId ? updated : ev)),
     }));
 
     return {
@@ -824,11 +1574,15 @@ class MockManagerService implements ManagerDataService {
   }
 
   async updateEventStatus(
+    branchId: string,
     eventId: string,
     nextStatus: EventStatus
   ): Promise<RestaurantEvent> {
     const currentState = getSharedStoreState();
-    const existing = currentState.events.find((e) => e.id === eventId);
+    assertAuthorizedBranch(currentState, branchId);
+    const existing = currentState.events.find(
+      (e) => e.id === eventId && e.branchId === branchId
+    );
     if (!existing) {
       throw new ManagerDomainError("NOT_FOUND", "Event not found.");
     }
@@ -850,6 +1604,7 @@ class MockManagerService implements ManagerDataService {
       events: state.events.map((ev) => (ev.id === eventId ? updated : ev)),
       activities: appendActivity(
         state.activities,
+        branchId,
         "Event Status Updated",
         `Changed ${existing.name} status to ${nextStatus}.`,
         "event"
@@ -863,9 +1618,13 @@ class MockManagerService implements ManagerDataService {
   }
 
   async addEventMenuItem(
+    branchId: string,
     eventId: string,
     input: AddEventMenuItemInput
   ): Promise<EventMenuItem> {
+    const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
+
     if (!input.name.trim() || input.pricePaise <= 0) {
       throw new ManagerDomainError(
         "VALIDATION",
@@ -888,11 +1647,12 @@ class MockManagerService implements ManagerDataService {
       isEventExclusive: !input.sourceFoodItemId,
     };
 
-    updateSharedStoreState((state) => ({
-      ...state,
-      eventMenuItems: [created, ...state.eventMenuItems],
+    updateSharedStoreState((s) => ({
+      ...s,
+      eventMenuItems: [created, ...s.eventMenuItems],
       activities: appendActivity(
-        state.activities,
+        s.activities,
+        branchId,
         "Event Menu Updated",
         `Added ${created.name} to event menu.`,
         "event"
@@ -903,12 +1663,16 @@ class MockManagerService implements ManagerDataService {
   }
 
   async updateEventMenuItem(
+    branchId: string,
     eventId: string,
     itemId: string,
     updates: Partial<
       Pick<EventMenuItem, "name" | "pricePaise" | "availability" | "description">
     >
   ): Promise<EventMenuItem> {
+    const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
+
     if (updates.pricePaise !== undefined && updates.pricePaise <= 0) {
       throw new ManagerDomainError(
         "VALIDATION",
@@ -916,47 +1680,61 @@ class MockManagerService implements ManagerDataService {
       );
     }
 
-    let updatedItem: EventMenuItem | null = null;
-    updateSharedStoreState((state) => ({
-      ...state,
-      eventMenuItems: state.eventMenuItems.map((item) => {
-        if (item.eventId !== eventId || item.id !== itemId) return item;
-        updatedItem = { ...item, ...updates };
-        return updatedItem;
-      }),
-    }));
-
-    if (!updatedItem) {
+    const existing = state.eventMenuItems.find(
+      (item) => item.eventId === eventId && item.id === itemId
+    );
+    if (!existing) {
       throw new ManagerDomainError("NOT_FOUND", "Event menu item not found.");
     }
+
+    const updatedItem: EventMenuItem = { ...existing, ...updates };
+    updateSharedStoreState((s) => ({
+      ...s,
+      eventMenuItems: s.eventMenuItems.map((item) =>
+        item.eventId === eventId && item.id === itemId ? updatedItem : item
+      ),
+    }));
+
     return updatedItem;
   }
 
-  async removeEventMenuItem(eventId: string, itemId: string): Promise<void> {
-    updateSharedStoreState((state) => ({
-      ...state,
-      eventMenuItems: state.eventMenuItems.filter(
+  async removeEventMenuItem(
+    branchId: string,
+    eventId: string,
+    itemId: string
+  ): Promise<void> {
+    const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
+    updateSharedStoreState((s) => ({
+      ...s,
+      eventMenuItems: s.eventMenuItems.filter(
         (item) => !(item.eventId === eventId && item.id === itemId)
       ),
     }));
   }
 
-  async listWaitersAndAssignments(): Promise<{
+  async listWaitersAndAssignments(branchId: string): Promise<{
     waiters: WaiterStaffProfile[];
     assignments: WaiterAssignment[];
   }> {
     const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
     return {
-      waiters: state.waiters,
-      assignments: state.assignments,
+      waiters: state.waiters.filter((w) => w.branchId === branchId),
+      assignments: state.assignments.filter((a) => a.branchId === branchId),
     };
   }
 
   async previewAssignmentConflicts(
+    branchId: string,
     input: CreateAssignmentInput
   ): Promise<{ dates: string[]; conflicts: AssignmentConflict[] }> {
     const state = getSharedStoreState();
-    const waiter = state.waiters.find((w) => w.id === input.waiterId);
+    assertAuthorizedBranch(state, branchId);
+
+    const waiter = state.waiters.find(
+      (w) => w.id === input.waiterId && w.branchId === branchId
+    );
     const shiftDef =
       SHIFT_DEFINITIONS.find((s) => s.name === input.shiftType) ??
       SHIFT_DEFINITIONS[0];
@@ -971,7 +1749,7 @@ class MockManagerService implements ManagerDataService {
           {
             waiterId: input.waiterId,
             date: dates[0] ?? "",
-            reason: "Selected waiter does not exist.",
+            reason: "Selected waiter does not belong to this branch.",
           },
         ],
       };
@@ -991,7 +1769,10 @@ class MockManagerService implements ManagerDataService {
     }
 
     const activeForWaiter = state.assignments.filter(
-      (a) => a.waiterId === waiter.id && a.status === "Active"
+      (a) =>
+        a.branchId === branchId &&
+        a.waiterId === waiter.id &&
+        a.status === "Active"
     );
 
     for (const date of dates) {
@@ -1026,9 +1807,13 @@ class MockManagerService implements ManagerDataService {
   }
 
   async createAssignments(
+    branchId: string,
     input: CreateAssignmentInput
   ): Promise<WaiterAssignment[]> {
-    const { dates, conflicts } = await this.previewAssignmentConflicts(input);
+    const { dates, conflicts } = await this.previewAssignmentConflicts(
+      branchId,
+      input
+    );
 
     if (dates.length === 0) {
       throw new ManagerDomainError(
@@ -1049,7 +1834,8 @@ class MockManagerService implements ManagerDataService {
     const now = new Date().toISOString();
 
     const createdRecords: WaiterAssignment[] = dates.map((date) => ({
-      id: `asg_${date}_${Math.random().toString(36).slice(2, 7)}`,
+      id: `asg_${branchId}_${date}_${Math.random().toString(36).slice(2, 7)}`,
+      branchId,
       waiterId: input.waiterId,
       date,
       shiftType: input.shiftType,
@@ -1070,6 +1856,7 @@ class MockManagerService implements ManagerDataService {
         assignments: [...createdRecords, ...state.assignments],
         activities: appendActivity(
           state.activities,
+          branchId,
           "Waiter Shift Assigned",
           `Assigned ${waiter?.name ?? "Waiter"} to ${createdRecords.length} ${input.shiftType} shift(s).`,
           "assignment"
@@ -1081,11 +1868,16 @@ class MockManagerService implements ManagerDataService {
   }
 
   async updateAssignment(
+    branchId: string,
     assignmentId: string,
     updates: Partial<Pick<WaiterAssignment, "shiftType" | "zone" | "notes">>
   ): Promise<WaiterAssignment> {
     const state = getSharedStoreState();
-    const target = state.assignments.find((a) => a.id === assignmentId);
+    assertAuthorizedBranch(state, branchId);
+
+    const target = state.assignments.find(
+      (a) => a.id === assignmentId && a.branchId === branchId
+    );
     if (!target) {
       throw new ManagerDomainError("NOT_FOUND", "Assignment not found.");
     }
@@ -1098,6 +1890,7 @@ class MockManagerService implements ManagerDataService {
     const othersSameDay = state.assignments.filter(
       (a) =>
         a.id !== assignmentId &&
+        a.branchId === branchId &&
         a.waiterId === target.waiterId &&
         a.date === target.date &&
         a.status === "Active"
@@ -1139,90 +1932,165 @@ class MockManagerService implements ManagerDataService {
     return updated;
   }
 
-  async cancelAssignment(assignmentId: string): Promise<WaiterAssignment> {
-    let cancelled: WaiterAssignment | null = null;
-    updateSharedStoreState((state) => ({
-      ...state,
-      assignments: state.assignments.map((a) => {
-        if (a.id !== assignmentId) return a;
-        cancelled = { ...a, status: "Cancelled" };
-        return cancelled;
-      }),
-      activities: cancelled
-        ? appendActivity(
-            state.activities,
-            "Assignment Cancelled",
-            `Cancelled ${cancelled.shiftType} shift on ${cancelled.date}.`,
-            "assignment"
-          )
-        : state.activities,
-    }));
+  async cancelAssignment(
+    branchId: string,
+    assignmentId: string
+  ): Promise<WaiterAssignment> {
+    const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
 
-    if (!cancelled) {
+    const target = state.assignments.find(
+      (a) => a.id === assignmentId && a.branchId === branchId
+    );
+    if (!target) {
       throw new ManagerDomainError("NOT_FOUND", "Assignment not found.");
     }
+
+    const cancelled: WaiterAssignment = { ...target, status: "Cancelled" };
+    updateSharedStoreState((s) => ({
+      ...s,
+      assignments: s.assignments.map((a) =>
+        a.id === assignmentId ? cancelled : a
+      ),
+      activities: appendActivity(
+        s.activities,
+        branchId,
+        "Assignment Cancelled",
+        `Cancelled ${cancelled.shiftType} shift on ${cancelled.date}.`,
+        "assignment"
+      ),
+    }));
+
     return cancelled;
   }
 
-  async listCustomersAndDining(): Promise<{
+  async listCustomersAndDining(branchId: string): Promise<{
     customers: CustomerProfile[];
     orders: ManagerOrder[];
   }> {
     const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
+
+    const branchOrders = state.orders.filter((o) => o.branchId === branchId);
+    const branchCustomers = state.customers
+      .filter(
+        (c) =>
+          c.currentBranchId === branchId ||
+          c.branchVisits.some((bv) => bv.branchId === branchId)
+      )
+      .map((c) => {
+        const bv = c.branchVisits.find((v) => v.branchId === branchId);
+        const hasDiningOrderHere = branchOrders.some(
+          (o) => o.customerId === c.id && o.diningSessionActive
+        );
+        return {
+          ...c,
+          isCurrentlyDining: hasDiningOrderHere,
+          totalVisits: bv?.visits ?? c.totalVisits,
+          totalOrders: bv?.ordersCount ?? c.totalOrders,
+          totalSpendingPaise: bv?.totalSpendingPaise ?? c.totalSpendingPaise,
+          lastVisitAt: bv?.lastVisitAt ?? c.lastVisitAt,
+        };
+      });
+
     return {
-      customers: state.customers,
-      orders: state.orders,
+      customers: branchCustomers,
+      orders: branchOrders,
     };
   }
 
   async getCustomerById(
+    branchId: string,
     customerId: string
   ): Promise<{ customer: CustomerProfile; orders: ManagerOrder[] } | null> {
     const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
+
     const customer = state.customers.find((c) => c.id === customerId);
     if (!customer) return null;
+
+    const bv = customer.branchVisits.find((v) => v.branchId === branchId);
+    const branchOrders = state.orders.filter(
+      (o) => o.branchId === branchId && o.customerId === customerId
+    );
+
+    const branchScopedCustomer: CustomerProfile = bv
+      ? {
+          ...customer,
+          isCurrentlyDining: branchOrders.some((o) => o.diningSessionActive),
+          totalVisits: bv.visits,
+          totalOrders: bv.ordersCount,
+          totalSpendingPaise: bv.totalSpendingPaise,
+          averageOrderValuePaise:
+            bv.ordersCount > 0
+              ? Math.round(bv.totalSpendingPaise / bv.ordersCount)
+              : customer.averageOrderValuePaise,
+          lastVisitAt: bv.lastVisitAt,
+        }
+      : {
+          ...customer,
+          isCurrentlyDining: branchOrders.some((o) => o.diningSessionActive),
+          totalVisits: branchOrders.length,
+          totalOrders: branchOrders.length,
+          totalSpendingPaise: branchOrders.reduce(
+            (sum, o) => sum + o.totalPaise,
+            0
+          ),
+        };
+
     return {
-      customer,
-      orders: state.orders.filter((o) => o.customerId === customerId),
+      customer: branchScopedCustomer,
+      orders: branchOrders,
     };
   }
 
-  async listActiveOrders(): Promise<ManagerOrder[]> {
+  async listActiveOrders(branchId: string): Promise<ManagerOrder[]> {
     const state = getSharedStoreState();
-    return state.orders;
+    assertAuthorizedBranch(state, branchId);
+    return state.orders.filter((o) => o.branchId === branchId);
   }
 
   async updateOrderStatus(
+    branchId: string,
     orderId: string,
     status: ManagerOrderStatus
   ): Promise<ManagerOrder> {
-    let updated: ManagerOrder | null = null;
-    updateSharedStoreState((state) => ({
-      ...state,
-      orders: state.orders.map((order) => {
-        if (order.id !== orderId) return order;
-        updated = { ...order, status };
-        return updated;
-      }),
-      activities: updated
-        ? appendActivity(
-            state.activities,
-            "Order Status Updated",
-            `Order #${orderId} marked ${status}.`,
-            "discount"
-          )
-        : state.activities,
-    }));
+    const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
 
-    if (!updated) {
+    const target = state.orders.find(
+      (o) => o.id === orderId && o.branchId === branchId
+    );
+    if (!target) {
       throw new ManagerDomainError("NOT_FOUND", "Order not found.");
     }
+
+    const updated: ManagerOrder = { ...target, status };
+    updateSharedStoreState((s) => ({
+      ...s,
+      orders: s.orders.map((order) => (order.id === orderId ? updated : order)),
+      activities: appendActivity(
+        s.activities,
+        branchId,
+        "Order Status Updated",
+        `Order #${orderId} marked ${status}.`,
+        "discount"
+      ),
+    }));
+
     return updated;
   }
 
-  async applyOrderDiscount(input: ApplyDiscountInput): Promise<ManagerOrder> {
+  async applyOrderDiscount(
+    branchId: string,
+    input: ApplyDiscountInput
+  ): Promise<ManagerOrder> {
     const state = getSharedStoreState();
-    const target = state.orders.find((o) => o.id === input.orderId);
+    assertAuthorizedBranch(state, branchId);
+
+    const target = state.orders.find(
+      (o) => o.id === input.orderId && o.branchId === branchId
+    );
     if (!target) {
       throw new ManagerDomainError("NOT_FOUND", "Order not found.");
     }
@@ -1303,6 +2171,7 @@ class MockManagerService implements ManagerDataService {
       ),
       activities: appendActivity(
         s.activities,
+        branchId,
         "Order Discount Applied",
         `Applied ${input.type === "percentage" ? `${input.value}%` : `₹${(discountAmountPaise / 100).toFixed(0)}`} discount on #${target.id} (${input.reason.trim()}).`,
         "discount"
@@ -1312,7 +2181,7 @@ class MockManagerService implements ManagerDataService {
     return updatedOrder;
   }
 
-  async listWhatsAppState(): Promise<{
+  async listWhatsAppState(branchId: string): Promise<{
     campaigns: WhatsAppCampaign[];
     audiences: WhatsAppAudience[];
     events: RestaurantEvent[];
@@ -1320,6 +2189,8 @@ class MockManagerService implements ManagerDataService {
     restaurantName: string;
   }> {
     const state = getSharedStoreState();
+    const branch = assertAuthorizedBranch(state, branchId);
+
     const segments: WhatsAppAudienceSegment[] = [
       "all-opted-in",
       "currently-dining",
@@ -1330,21 +2201,22 @@ class MockManagerService implements ManagerDataService {
       "celebrations",
     ];
     const audiences = segments.map((seg) =>
-      buildAudienceStats(state.customers, seg)
+      buildAudienceStats(state.customers, branchId, seg)
     );
     const sampleOptedIn =
-      state.customers.find((c) => c.consent.whatsappOptIn === "opted-in")
-        ?.name ?? "Valued Guest";
+      audiences[0]?.sampleRecipientNames[0] ?? "Valued Guest";
 
     return {
-      campaigns: state.whatsappCampaigns,
+      campaigns: state.whatsappCampaigns.filter((c) => c.branchId === branchId),
       audiences,
-      events: state.events.map((e) => ({
-        ...e,
-        status: resolveEffectiveEventStatus(e),
-      })),
+      events: state.events
+        .filter((e) => e.branchId === branchId)
+        .map((e) => ({
+          ...e,
+          status: resolveEffectiveEventStatus(e),
+        })),
       sampleCustomerName: sampleOptedIn,
-      restaurantName: state.restaurant.name,
+      restaurantName: `${state.restaurant.name} (${branch.name})`,
     };
   }
 
@@ -1363,9 +2235,13 @@ class MockManagerService implements ManagerDataService {
   }
 
   async saveWhatsAppCampaign(
+    branchId: string,
     input: SaveWhatsAppCampaignInput,
     targetStatus: "Draft" | "Scheduled"
   ): Promise<WhatsAppCampaign> {
+    const state = getSharedStoreState();
+    assertAuthorizedBranch(state, branchId);
+
     if (!input.name.trim()) {
       throw new ManagerDomainError(
         "VALIDATION",
@@ -1395,18 +2271,22 @@ class MockManagerService implements ManagerDataService {
       );
     }
 
-    const state = getSharedStoreState();
-    const audience = buildAudienceStats(state.customers, input.audienceSegment);
+    const audience = buildAudienceStats(
+      state.customers,
+      branchId,
+      input.audienceSegment
+    );
     if (audience.eligibleCount === 0) {
       throw new ManagerDomainError(
         "VALIDATION",
-        "No opted-in customers match this audience segment."
+        "No opted-in customers match this audience segment at this branch."
       );
     }
 
     const now = new Date().toISOString();
     const campaign: WhatsAppCampaign = {
       id: input.id || `cmp_${Date.now()}`,
+      branchId,
       name: input.name.trim(),
       campaignType: input.campaignType,
       audienceSegment: input.audienceSegment,
@@ -1432,6 +2312,7 @@ class MockManagerService implements ManagerDataService {
         whatsappCampaigns: nextCampaigns,
         activities: appendActivity(
           s.activities,
+          branchId,
           targetStatus === "Scheduled"
             ? "Broadcast Scheduled"
             : "Broadcast Draft Saved",
@@ -1444,17 +2325,24 @@ class MockManagerService implements ManagerDataService {
     return campaign;
   }
 
-  async simulateSendCampaign(campaignId: string): Promise<WhatsAppCampaign> {
+  async simulateSendCampaign(
+    branchId: string,
+    campaignId: string
+  ): Promise<WhatsAppCampaign> {
     await new Promise((resolve) => setTimeout(resolve, 650));
 
     const state = getSharedStoreState();
-    const target = state.whatsappCampaigns.find((c) => c.id === campaignId);
+    assertAuthorizedBranch(state, branchId);
+    const target = state.whatsappCampaigns.find(
+      (c) => c.id === campaignId && c.branchId === branchId
+    );
     if (!target) {
       throw new ManagerDomainError("NOT_FOUND", "Campaign not found.");
     }
 
     const audience = buildAudienceStats(
       state.customers,
+      branchId,
       target.audienceSegment
     );
     const total = audience.eligibleCount;
@@ -1477,6 +2365,7 @@ class MockManagerService implements ManagerDataService {
       ),
       activities: appendActivity(
         s.activities,
+        branchId,
         "WhatsApp Demo Broadcast",
         `Simulated send for "${target.name}" to ${delivered}/${total} opted-in recipients.`,
         "whatsapp"
@@ -1491,9 +2380,12 @@ class MockManagerService implements ManagerDataService {
  * Future Go backend manager service backed by centralized apiClient.
  */
 class ApiManagerService implements ManagerDataService {
-  async getDashboardSnapshot(): Promise<ManagerDashboardSnapshot> {
+  async getDashboardSnapshot(
+    branchId: string
+  ): Promise<ManagerDashboardSnapshot> {
     const res = await apiClient.get<ManagerDashboardSnapshot>(
-      API_ENDPOINTS.manager.dashboard
+      API_ENDPOINTS.manager.dashboard,
+      { params: { branchId } }
     );
     return res.data;
   }
@@ -1502,121 +2394,253 @@ class ApiManagerService implements ManagerDataService {
     return Promise.resolve();
   }
 
-  async listFoodItems(): Promise<FoodItem[]> {
-    const res = await apiClient.get<FoodItem[]>(
-      API_ENDPOINTS.manager.food.list
-    );
+  async listAuthorizedBranches(): Promise<{
+    branches: RestaurantBranch[];
+    tableCounts: Record<string, number>;
+    waiterCounts: Record<string, number>;
+  }> {
+    const res = await apiClient.get<{
+      branches: RestaurantBranch[];
+      tableCounts: Record<string, number>;
+      waiterCounts: Record<string, number>;
+    }>(API_ENDPOINTS.manager.branches.list);
     return res.data;
   }
 
-  async createFoodItem(input: UpsertFoodInput): Promise<FoodItem> {
-    const res = await apiClient.post<FoodItem>(
-      API_ENDPOINTS.manager.food.create,
+  async createBranch(input: UpsertBranchInput): Promise<RestaurantBranch> {
+    const res = await apiClient.post<RestaurantBranch>(
+      API_ENDPOINTS.manager.branches.create,
       input
     );
     return res.data;
   }
 
-  async updateFoodItem(
-    foodId: string,
-    input: UpsertFoodInput
-  ): Promise<FoodItem> {
-    const res = await apiClient.put<FoodItem>(
-      API_ENDPOINTS.manager.food.update(foodId),
+  async updateBranch(
+    branchId: string,
+    input: UpsertBranchInput
+  ): Promise<RestaurantBranch> {
+    const res = await apiClient.put<RestaurantBranch>(
+      API_ENDPOINTS.manager.branches.update(branchId),
       input
     );
     return res.data;
   }
 
-  async updateFoodAvailability(
-    foodId: string,
-    availability: FoodAvailability
-  ): Promise<FoodItem> {
-    const res = await apiClient.patch<FoodItem>(
-      API_ENDPOINTS.manager.food.availability(foodId),
-      { availability }
-    );
-    return res.data;
-  }
-
-  async archiveFoodItem(foodId: string): Promise<FoodItem> {
-    const res = await apiClient.delete<FoodItem>(
-      API_ENDPOINTS.manager.food.archive(foodId)
-    );
-    return res.data;
-  }
-
-  async restoreFoodItem(foodId: string): Promise<FoodItem> {
-    const res = await apiClient.patch<FoodItem>(
-      API_ENDPOINTS.manager.food.availability(foodId),
-      { availability: "available" }
-    );
-    return res.data;
-  }
-
-  async listEvents(): Promise<RestaurantEvent[]> {
-    const res = await apiClient.get<RestaurantEvent[]>(
-      API_ENDPOINTS.manager.events.list
-    );
-    return res.data;
-  }
-
-  async getEventById(
-    eventId: string
-  ): Promise<{ event: RestaurantEvent; menuItems: EventMenuItem[] } | null> {
-    const [evRes, menuRes] = await Promise.all([
-      apiClient.get<RestaurantEvent>(
-        API_ENDPOINTS.manager.events.detail(eventId)
-      ),
-      apiClient.get<EventMenuItem[]>(
-        API_ENDPOINTS.manager.events.menuList(eventId)
-      ),
-    ]);
-    return { event: evRes.data, menuItems: menuRes.data };
-  }
-
-  async createEvent(input: UpsertEventInput): Promise<RestaurantEvent> {
-    const res = await apiClient.post<RestaurantEvent>(
-      API_ENDPOINTS.manager.events.create,
-      input
-    );
-    return res.data;
-  }
-
-  async updateEvent(
-    eventId: string,
-    input: UpsertEventInput
-  ): Promise<RestaurantEvent> {
-    const res = await apiClient.put<RestaurantEvent>(
-      API_ENDPOINTS.manager.events.update(eventId),
-      input
-    );
-    return res.data;
-  }
-
-  async updateEventStatus(
-    eventId: string,
-    status: EventStatus
-  ): Promise<RestaurantEvent> {
-    const res = await apiClient.patch<RestaurantEvent>(
-      API_ENDPOINTS.manager.events.status(eventId),
+  async updateBranchStatus(
+    branchId: string,
+    status: BranchStatus
+  ): Promise<RestaurantBranch> {
+    const res = await apiClient.patch<RestaurantBranch>(
+      API_ENDPOINTS.manager.branches.status(branchId),
       { status }
     );
     return res.data;
   }
 
+  async listTables(branchId: string): Promise<RestaurantTable[]> {
+    const res = await apiClient.get<RestaurantTable[]>(
+      API_ENDPOINTS.manager.tables.list(branchId)
+    );
+    return res.data;
+  }
+
+  async getTableOverview(branchId: string): Promise<TableOverviewItem[]> {
+    const res = await apiClient.get<TableOverviewItem[]>(
+      API_ENDPOINTS.manager.tables.overview(branchId)
+    );
+    return res.data;
+  }
+
+  async createTable(
+    branchId: string,
+    input: UpsertTableInput
+  ): Promise<RestaurantTable> {
+    const res = await apiClient.post<RestaurantTable>(
+      API_ENDPOINTS.manager.tables.create,
+      { ...input, branchId }
+    );
+    return res.data;
+  }
+
+  async updateTable(
+    branchId: string,
+    tableId: string,
+    input: Omit<UpsertTableInput, "status">
+  ): Promise<RestaurantTable> {
+    const res = await apiClient.put<RestaurantTable>(
+      API_ENDPOINTS.manager.tables.update(tableId),
+      { ...input, branchId }
+    );
+    return res.data;
+  }
+
+  async updateTableStatus(
+    branchId: string,
+    tableId: string,
+    status: TableStatus
+  ): Promise<RestaurantTable> {
+    const res = await apiClient.patch<RestaurantTable>(
+      API_ENDPOINTS.manager.tables.status(tableId),
+      { status, branchId }
+    );
+    return res.data;
+  }
+
+  async archiveTable(
+    branchId: string,
+    tableId: string
+  ): Promise<RestaurantTable> {
+    const res = await apiClient.delete<RestaurantTable>(
+      API_ENDPOINTS.manager.tables.archive(tableId),
+      { params: { branchId } }
+    );
+    return res.data;
+  }
+
+  async restoreTable(
+    branchId: string,
+    tableId: string
+  ): Promise<RestaurantTable> {
+    const res = await apiClient.patch<RestaurantTable>(
+      API_ENDPOINTS.manager.tables.status(tableId),
+      { status: "available", branchId }
+    );
+    return res.data;
+  }
+
+  async listFoodItems(branchId: string): Promise<FoodItem[]> {
+    const res = await apiClient.get<FoodItem[]>(
+      API_ENDPOINTS.manager.food.list,
+      { params: { branchId } }
+    );
+    return res.data;
+  }
+
+  async createFoodItem(
+    branchId: string,
+    input: UpsertFoodInput
+  ): Promise<FoodItem> {
+    const res = await apiClient.post<FoodItem>(
+      API_ENDPOINTS.manager.food.create,
+      { ...input, branchId }
+    );
+    return res.data;
+  }
+
+  async updateFoodItem(
+    branchId: string,
+    foodId: string,
+    input: UpsertFoodInput
+  ): Promise<FoodItem> {
+    const res = await apiClient.put<FoodItem>(
+      API_ENDPOINTS.manager.food.update(foodId),
+      { ...input, branchId }
+    );
+    return res.data;
+  }
+
+  async updateFoodAvailability(
+    branchId: string,
+    foodId: string,
+    availability: FoodAvailability
+  ): Promise<FoodItem> {
+    const res = await apiClient.patch<FoodItem>(
+      API_ENDPOINTS.manager.food.availability(foodId),
+      { availability, branchId }
+    );
+    return res.data;
+  }
+
+  async archiveFoodItem(branchId: string, foodId: string): Promise<FoodItem> {
+    const res = await apiClient.delete<FoodItem>(
+      API_ENDPOINTS.manager.food.archive(foodId),
+      { params: { branchId } }
+    );
+    return res.data;
+  }
+
+  async restoreFoodItem(branchId: string, foodId: string): Promise<FoodItem> {
+    const res = await apiClient.patch<FoodItem>(
+      API_ENDPOINTS.manager.food.availability(foodId),
+      { availability: "available", branchId }
+    );
+    return res.data;
+  }
+
+  async listEvents(branchId: string): Promise<RestaurantEvent[]> {
+    const res = await apiClient.get<RestaurantEvent[]>(
+      API_ENDPOINTS.manager.events.list,
+      { params: { branchId } }
+    );
+    return res.data;
+  }
+
+  async getEventById(
+    branchId: string,
+    eventId: string
+  ): Promise<{ event: RestaurantEvent; menuItems: EventMenuItem[] } | null> {
+    const [evRes, menuRes] = await Promise.all([
+      apiClient.get<RestaurantEvent>(
+        API_ENDPOINTS.manager.events.detail(eventId),
+        { params: { branchId } }
+      ),
+      apiClient.get<EventMenuItem[]>(
+        API_ENDPOINTS.manager.events.menuList(eventId),
+        { params: { branchId } }
+      ),
+    ]);
+    return { event: evRes.data, menuItems: menuRes.data };
+  }
+
+  async createEvent(
+    branchId: string,
+    input: UpsertEventInput
+  ): Promise<RestaurantEvent> {
+    const res = await apiClient.post<RestaurantEvent>(
+      API_ENDPOINTS.manager.events.create,
+      { ...input, branchId }
+    );
+    return res.data;
+  }
+
+  async updateEvent(
+    branchId: string,
+    eventId: string,
+    input: UpsertEventInput
+  ): Promise<RestaurantEvent> {
+    const res = await apiClient.put<RestaurantEvent>(
+      API_ENDPOINTS.manager.events.update(eventId),
+      { ...input, branchId }
+    );
+    return res.data;
+  }
+
+  async updateEventStatus(
+    branchId: string,
+    eventId: string,
+    status: EventStatus
+  ): Promise<RestaurantEvent> {
+    const res = await apiClient.patch<RestaurantEvent>(
+      API_ENDPOINTS.manager.events.status(eventId),
+      { status, branchId }
+    );
+    return res.data;
+  }
+
   async addEventMenuItem(
+    branchId: string,
     eventId: string,
     input: AddEventMenuItemInput
   ): Promise<EventMenuItem> {
     const res = await apiClient.post<EventMenuItem>(
       API_ENDPOINTS.manager.events.menuAdd(eventId),
-      input
+      { ...input, branchId }
     );
     return res.data;
   }
 
   async updateEventMenuItem(
+    branchId: string,
     eventId: string,
     itemId: string,
     updates: Partial<
@@ -1625,120 +2649,146 @@ class ApiManagerService implements ManagerDataService {
   ): Promise<EventMenuItem> {
     const res = await apiClient.put<EventMenuItem>(
       API_ENDPOINTS.manager.events.menuUpdate(eventId, itemId),
-      updates
+      { ...updates, branchId }
     );
     return res.data;
   }
 
-  async removeEventMenuItem(eventId: string, itemId: string): Promise<void> {
+  async removeEventMenuItem(
+    branchId: string,
+    eventId: string,
+    itemId: string
+  ): Promise<void> {
     await apiClient.delete(
-      API_ENDPOINTS.manager.events.menuRemove(eventId, itemId)
+      API_ENDPOINTS.manager.events.menuRemove(eventId, itemId),
+      { params: { branchId } }
     );
   }
 
-  async listWaitersAndAssignments(): Promise<{
+  async listWaitersAndAssignments(branchId: string): Promise<{
     waiters: WaiterStaffProfile[];
     assignments: WaiterAssignment[];
   }> {
     const [wRes, aRes] = await Promise.all([
       apiClient.get<WaiterStaffProfile[]>(
-        API_ENDPOINTS.manager.assignments.waiters
+        API_ENDPOINTS.manager.assignments.waiters,
+        { params: { branchId } }
       ),
       apiClient.get<WaiterAssignment[]>(
-        API_ENDPOINTS.manager.assignments.list
+        API_ENDPOINTS.manager.assignments.list,
+        { params: { branchId } }
       ),
     ]);
     return { waiters: wRes.data, assignments: aRes.data };
   }
 
   async previewAssignmentConflicts(
+    branchId: string,
     input: CreateAssignmentInput
   ): Promise<{ dates: string[]; conflicts: AssignmentConflict[] }> {
     const res = await apiClient.get<{
       dates: string[];
       conflicts: AssignmentConflict[];
     }>(API_ENDPOINTS.manager.assignments.conflicts, {
-      params: { waiterId: input.waiterId, shiftType: input.shiftType },
+      params: { branchId, waiterId: input.waiterId, shiftType: input.shiftType },
     });
     return res.data;
   }
 
   async createAssignments(
+    branchId: string,
     input: CreateAssignmentInput
   ): Promise<WaiterAssignment[]> {
     const res = await apiClient.post<WaiterAssignment[]>(
       API_ENDPOINTS.manager.assignments.create,
-      input
+      { ...input, branchId }
     );
     return res.data;
   }
 
   async updateAssignment(
+    branchId: string,
     assignmentId: string,
     updates: Partial<Pick<WaiterAssignment, "shiftType" | "zone" | "notes">>
   ): Promise<WaiterAssignment> {
     const res = await apiClient.put<WaiterAssignment>(
       API_ENDPOINTS.manager.assignments.update(assignmentId),
-      updates
+      { ...updates, branchId }
     );
     return res.data;
   }
 
-  async cancelAssignment(assignmentId: string): Promise<WaiterAssignment> {
+  async cancelAssignment(
+    branchId: string,
+    assignmentId: string
+  ): Promise<WaiterAssignment> {
     const res = await apiClient.delete<WaiterAssignment>(
-      API_ENDPOINTS.manager.assignments.remove(assignmentId)
+      API_ENDPOINTS.manager.assignments.remove(assignmentId),
+      { params: { branchId } }
     );
     return res.data;
   }
 
-  async listCustomersAndDining(): Promise<{
+  async listCustomersAndDining(branchId: string): Promise<{
     customers: CustomerProfile[];
     orders: ManagerOrder[];
   }> {
     const [cRes, oRes] = await Promise.all([
-      apiClient.get<CustomerProfile[]>(API_ENDPOINTS.manager.customers.list),
-      apiClient.get<ManagerOrder[]>(API_ENDPOINTS.manager.orders.active),
+      apiClient.get<CustomerProfile[]>(API_ENDPOINTS.manager.customers.list, {
+        params: { branchId },
+      }),
+      apiClient.get<ManagerOrder[]>(API_ENDPOINTS.manager.orders.active, {
+        params: { branchId },
+      }),
     ]);
     return { customers: cRes.data, orders: oRes.data };
   }
 
   async getCustomerById(
+    branchId: string,
     customerId: string
   ): Promise<{ customer: CustomerProfile; orders: ManagerOrder[] } | null> {
     const res = await apiClient.get<{
       customer: CustomerProfile;
       orders: ManagerOrder[];
-    }>(API_ENDPOINTS.manager.customers.detail(customerId));
+    }>(API_ENDPOINTS.manager.customers.detail(customerId), {
+      params: { branchId },
+    });
     return res.data;
   }
 
-  async listActiveOrders(): Promise<ManagerOrder[]> {
+  async listActiveOrders(branchId: string): Promise<ManagerOrder[]> {
     const res = await apiClient.get<ManagerOrder[]>(
-      API_ENDPOINTS.manager.orders.active
+      API_ENDPOINTS.manager.orders.active,
+      { params: { branchId } }
     );
     return res.data;
   }
 
   async updateOrderStatus(
+    branchId: string,
     orderId: string,
     status: ManagerOrderStatus
   ): Promise<ManagerOrder> {
     const res = await apiClient.patch<ManagerOrder>(
       API_ENDPOINTS.manager.orders.detail(orderId),
-      { status }
+      { status, branchId }
     );
     return res.data;
   }
 
-  async applyOrderDiscount(input: ApplyDiscountInput): Promise<ManagerOrder> {
+  async applyOrderDiscount(
+    branchId: string,
+    input: ApplyDiscountInput
+  ): Promise<ManagerOrder> {
     const res = await apiClient.post<ManagerOrder>(
       API_ENDPOINTS.manager.orders.applyDiscount(input.orderId),
-      input
+      { ...input, branchId }
     );
     return res.data;
   }
 
-  async listWhatsAppState(): Promise<{
+  async listWhatsAppState(branchId: string): Promise<{
     campaigns: WhatsAppCampaign[];
     audiences: WhatsAppAudience[];
     events: RestaurantEvent[];
@@ -1747,12 +2797,16 @@ class ApiManagerService implements ManagerDataService {
   }> {
     const [cRes, aRes, eRes] = await Promise.all([
       apiClient.get<WhatsAppCampaign[]>(
-        API_ENDPOINTS.manager.whatsapp.campaigns
+        API_ENDPOINTS.manager.whatsapp.campaigns,
+        { params: { branchId } }
       ),
       apiClient.get<WhatsAppAudience[]>(
-        API_ENDPOINTS.manager.whatsapp.audience
+        API_ENDPOINTS.manager.whatsapp.audience,
+        { params: { branchId } }
       ),
-      apiClient.get<RestaurantEvent[]>(API_ENDPOINTS.manager.events.list),
+      apiClient.get<RestaurantEvent[]>(API_ENDPOINTS.manager.events.list, {
+        params: { branchId },
+      }),
     ]);
     return {
       campaigns: cRes.data,
@@ -1768,19 +2822,24 @@ class ApiManagerService implements ManagerDataService {
   }
 
   async saveWhatsAppCampaign(
+    branchId: string,
     input: SaveWhatsAppCampaignInput,
     targetStatus: "Draft" | "Scheduled"
   ): Promise<WhatsAppCampaign> {
     const res = await apiClient.post<WhatsAppCampaign>(
       API_ENDPOINTS.manager.whatsapp.createCampaign,
-      { ...input, status: targetStatus }
+      { ...input, branchId, status: targetStatus }
     );
     return res.data;
   }
 
-  async simulateSendCampaign(campaignId: string): Promise<WhatsAppCampaign> {
+  async simulateSendCampaign(
+    branchId: string,
+    campaignId: string
+  ): Promise<WhatsAppCampaign> {
     const res = await apiClient.post<WhatsAppCampaign>(
-      API_ENDPOINTS.manager.whatsapp.simulateSend(campaignId)
+      API_ENDPOINTS.manager.whatsapp.simulateSend(campaignId),
+      { branchId }
     );
     return res.data;
   }

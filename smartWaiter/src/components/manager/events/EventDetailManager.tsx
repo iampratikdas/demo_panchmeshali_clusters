@@ -15,6 +15,7 @@ import {
   ManagerPageHeader,
   ManagerStatusBadge,
 } from "@/components/manager/common/ManagerUI";
+import { useBranch } from "@/components/manager/providers/BranchProvider";
 import { Button } from "@/components/ui/Button";
 import { FOOD_CATEGORIES } from "@/lib/mock/manager-data";
 import {
@@ -33,6 +34,7 @@ import type {
 
 export function EventDetailManager({ eventId }: { eventId: string }) {
   const managerService = useMemo(() => getManagerService(), []);
+  const { selectedBranchId } = useBranch();
   const [event, setEvent] = useState<RestaurantEvent | null>(null);
   const [menuItems, setMenuItems] = useState<EventMenuItem[]>([]);
   const [mainMenu, setMainMenu] = useState<FoodItem[]>([]);
@@ -46,19 +48,23 @@ export function EventDetailManager({ eventId }: { eventId: string }) {
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const loadDetail = useCallback(async () => {
+    if (!selectedBranchId) return;
     const [detail, mainList] = await Promise.all([
-      managerService.getEventById(eventId),
-      managerService.listFoodItems(false),
+      managerService.getEventById(selectedBranchId, eventId),
+      managerService.listFoodItems(selectedBranchId, false),
     ]);
     if (detail) {
       setEvent(detail.event);
       setMenuItems(detail.menuItems);
+    } else {
+      setEvent(null);
+      setMenuItems([]);
     }
     setMainMenu(mainList);
     if (mainList.length > 0) {
       setSelectedMainDishId((prev) => prev || mainList[0].id);
     }
-  }, [eventId, managerService]);
+  }, [eventId, managerService, selectedBranchId]);
 
   useEffect(() => {
     void Promise.resolve().then(loadDetail);
@@ -68,9 +74,10 @@ export function EventDetailManager({ eventId }: { eventId: string }) {
   }, [loadDetail]);
 
   const handleLinkMainDish = async () => {
+    if (!selectedBranchId) return;
     const dish = mainMenu.find((d) => d.id === selectedMainDishId);
     if (!dish) return;
-    await managerService.addEventMenuItem(eventId, {
+    await managerService.addEventMenuItem(selectedBranchId, eventId, {
       sourceFoodItemId: dish.id,
       name: dish.name,
       description: dish.description,
@@ -86,11 +93,12 @@ export function EventDetailManager({ eventId }: { eventId: string }) {
 
   const handleAddExclusiveDish = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!selectedBranchId) return;
     const pricePaise = Math.round(Number(customPriceRupees) * 100);
     if (!customName.trim() || !Number.isFinite(pricePaise) || pricePaise <= 0) {
       return;
     }
-    await managerService.addEventMenuItem(eventId, {
+    await managerService.addEventMenuItem(selectedBranchId, eventId, {
       name: customName.trim(),
       description: customDesc.trim() || "Limited-edition festival dish.",
       category: customCategory,
@@ -109,24 +117,41 @@ export function EventDetailManager({ eventId }: { eventId: string }) {
   };
 
   const handlePriceBump = async (item: EventMenuItem, deltaPaise: number) => {
+    if (!selectedBranchId) return;
     const nextPrice = Math.max(5000, item.pricePaise + deltaPaise);
-    await managerService.updateEventMenuItem(eventId, item.id, {
-      pricePaise: nextPrice,
-    });
+    await managerService.updateEventMenuItem(
+      selectedBranchId,
+      eventId,
+      item.id,
+      {
+        pricePaise: nextPrice,
+      }
+    );
     await loadDetail();
   };
 
   const handleToggleAvailability = async (item: EventMenuItem) => {
+    if (!selectedBranchId) return;
     const next: FoodAvailability =
       item.availability === "available" ? "unavailable" : "available";
-    await managerService.updateEventMenuItem(eventId, item.id, {
-      availability: next,
-    });
+    await managerService.updateEventMenuItem(
+      selectedBranchId,
+      eventId,
+      item.id,
+      {
+        availability: next,
+      }
+    );
     await loadDetail();
   };
 
   const handleRemove = async (itemId: string) => {
-    await managerService.removeEventMenuItem(eventId, itemId);
+    if (!selectedBranchId) return;
+    await managerService.removeEventMenuItem(
+      selectedBranchId,
+      eventId,
+      itemId
+    );
     setFeedback("Removed item from event menu.");
     await loadDetail();
   };

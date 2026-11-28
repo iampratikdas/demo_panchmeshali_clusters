@@ -16,6 +16,7 @@ import {
   ManagerStatusBadge,
 } from "@/components/manager/common/ManagerUI";
 import { EventFormModal } from "@/components/manager/events/EventFormModal";
+import { useBranch } from "@/components/manager/providers/BranchProvider";
 import { Button } from "@/components/ui/Button";
 import {
   getSharedStoreState,
@@ -41,6 +42,7 @@ const STATUS_TONE: Record<
 
 export function EventsManager() {
   const managerService = useMemo(() => getManagerService(), []);
+  const { selectedBranchId } = useBranch();
   const [events, setEvents] = useState<RestaurantEvent[]>([]);
   const [itemCounts, setItemCounts] = useState<Record<string, number>>({});
   const [modalOpen, setModalOpen] = useState(false);
@@ -51,7 +53,8 @@ export function EventsManager() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const loadEvents = useCallback(async () => {
-    const list = await managerService.listEvents();
+    if (!selectedBranchId) return;
+    const list = await managerService.listEvents(selectedBranchId);
     const state = getSharedStoreState();
     const counts: Record<string, number> = {};
     state.eventMenuItems.forEach((mi) => {
@@ -59,7 +62,7 @@ export function EventsManager() {
     });
     setEvents(list);
     setItemCounts(counts);
-  }, [managerService]);
+  }, [managerService, selectedBranchId]);
 
   useEffect(() => {
     void Promise.resolve().then(loadEvents);
@@ -69,12 +72,17 @@ export function EventsManager() {
   }, [loadEvents]);
 
   const handleSave = async (input: UpsertEventInput) => {
+    if (!selectedBranchId) return;
     setErrorMsg(null);
     if (editingEvent) {
-      await managerService.updateEvent(editingEvent.id, input);
+      await managerService.updateEvent(
+        selectedBranchId,
+        editingEvent.id,
+        input
+      );
       setFeedback(`Updated event "${input.name}".`);
     } else {
-      await managerService.createEvent(input);
+      await managerService.createEvent(selectedBranchId, input);
       setFeedback(`Created event "${input.name}".`);
     }
     setEditingEvent(null);
@@ -85,9 +93,14 @@ export function EventsManager() {
     ev: RestaurantEvent,
     nextStatus: EventStatus
   ) => {
+    if (!selectedBranchId) return;
     setErrorMsg(null);
     try {
-      await managerService.updateEventStatus(ev.id, nextStatus);
+      await managerService.updateEventStatus(
+        selectedBranchId,
+        ev.id,
+        nextStatus
+      );
       setFeedback(
         `"${ev.name}" is now ${nextStatus}. ${
           nextStatus === "Active"

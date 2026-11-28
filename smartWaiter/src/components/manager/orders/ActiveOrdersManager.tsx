@@ -15,6 +15,7 @@ import {
   ManagerPageHeader,
   ManagerStatusBadge,
 } from "@/components/manager/common/ManagerUI";
+import { useBranch } from "@/components/manager/providers/BranchProvider";
 import { Button } from "@/components/ui/Button";
 import {
   formatCurrencyPaise,
@@ -34,6 +35,7 @@ const TAX_RATE_PERCENT = 5;
 
 export function ActiveOrdersManager() {
   const managerService = useMemo(() => getManagerService(), []);
+  const { selectedBranchId } = useBranch();
   const [orders, setOrders] = useState<ManagerOrder[]>([]);
   const [selectedOrder, setSelectedOrder] = useState<ManagerOrder | null>(null);
 
@@ -47,12 +49,13 @@ export function ActiveOrdersManager() {
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const loadOrders = useCallback(async () => {
-    const list = await managerService.listActiveOrders();
+    if (!selectedBranchId) return;
+    const list = await managerService.listActiveOrders(selectedBranchId);
     setOrders(list);
     setSelectedOrder((prev) =>
       prev ? list.find((o) => o.id === prev.id) ?? null : null
     );
-  }, [managerService]);
+  }, [managerService, selectedBranchId]);
 
   useEffect(() => {
     void Promise.resolve().then(loadOrders);
@@ -65,7 +68,8 @@ export function ActiveOrdersManager() {
     orderId: string,
     status: ManagerOrderStatus
   ) => {
-    await managerService.updateOrderStatus(orderId, status);
+    if (!selectedBranchId) return;
+    await managerService.updateOrderStatus(selectedBranchId, orderId, status);
     setFeedback(`Order #${orderId} updated to ${status}.`);
     await loadOrders();
   };
@@ -139,7 +143,7 @@ export function ActiveOrdersManager() {
   };
 
   const handleConfirmDiscount = async () => {
-    if (!selectedOrder) return;
+    if (!selectedOrder || !selectedBranchId) return;
     setDiscountError(null);
     try {
       const valueToPass =
@@ -147,7 +151,7 @@ export function ActiveOrdersManager() {
           ? Number(discountValue)
           : Math.round(Number(discountValue) * 100);
 
-      await managerService.applyOrderDiscount({
+      await managerService.applyOrderDiscount(selectedBranchId, {
         orderId: selectedOrder.id,
         type: discountType,
         value: valueToPass,

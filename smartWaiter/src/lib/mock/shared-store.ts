@@ -1,7 +1,7 @@
 import { createInitialSharedPocState } from "@/lib/mock/manager-data";
 import type { SharedPocState } from "@/types/manager";
 
-export const SHARED_POC_STORAGE_KEY = "smart_waiter_poc_store_v1";
+export const SHARED_POC_STORAGE_KEY = "smart_waiter_poc_store_v2";
 export const STORE_UPDATED_EVENT = "sw:store-updated";
 
 function isBrowser(): boolean {
@@ -40,7 +40,13 @@ export function getSharedStoreState(): SharedPocState {
     }
 
     const parsed = JSON.parse(raw) as Partial<SharedPocState>;
-    if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.foodItems)) {
+    if (
+      !parsed ||
+      parsed.version !== 2 ||
+      !Array.isArray(parsed.branches) ||
+      !Array.isArray(parsed.tables) ||
+      !Array.isArray(parsed.foodItems)
+    ) {
       const seed = createInitialSharedPocState();
       window.localStorage.setItem(SHARED_POC_STORAGE_KEY, JSON.stringify(seed));
       return seed;

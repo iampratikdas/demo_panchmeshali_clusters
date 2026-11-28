@@ -18,6 +18,7 @@ import {
   ManagerPageHeader,
   ManagerStatusBadge,
 } from "@/components/manager/common/ManagerUI";
+import { useBranch } from "@/components/manager/providers/BranchProvider";
 import { Button } from "@/components/ui/Button";
 import { SHIFT_DEFINITIONS } from "@/lib/mock/manager-data";
 import { subscribeSharedStore } from "@/lib/mock/shared-store";
@@ -48,6 +49,7 @@ const WEEKDAY_LABELS = [
 
 export function WaiterAssignmentsManager() {
   const managerService = useMemo(() => getManagerService(), []);
+  const { selectedBranchId } = useBranch();
   const [waiters, setWaiters] = useState<WaiterStaffProfile[]>([]);
   const [assignments, setAssignments] = useState<WaiterAssignment[]>([]);
 
@@ -82,10 +84,17 @@ export function WaiterAssignmentsManager() {
   );
 
   const loadData = useCallback(async () => {
-    const res = await managerService.listWaitersAndAssignments();
+    if (!selectedBranchId) return;
+    const res =
+      await managerService.listWaitersAndAssignments(selectedBranchId);
     setWaiters(res.waiters);
     setAssignments(res.assignments);
-  }, [managerService]);
+    setWaiterId((prev) =>
+      res.waiters.some((w) => w.id === prev)
+        ? prev
+        : res.waiters[0]?.id ?? ""
+    );
+  }, [managerService, selectedBranchId]);
 
   useEffect(() => {
     void Promise.resolve().then(loadData);
@@ -125,8 +134,9 @@ export function WaiterAssignmentsManager() {
   useEffect(() => {
     let active = true;
     const runPreview = async () => {
-      if (waiters.length === 0) return;
+      if (!selectedBranchId || waiters.length === 0) return;
       const preview = await managerService.previewAssignmentConflicts(
+        selectedBranchId,
         buildInput()
       );
       if (!active) return;
@@ -137,14 +147,18 @@ export function WaiterAssignmentsManager() {
     return () => {
       active = false;
     };
-  }, [buildInput, waiters, assignments, managerService]);
+  }, [buildInput, waiters, assignments, managerService, selectedBranchId]);
 
   const handleAssignSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!selectedBranchId) return;
     setErrorMsg(null);
     setFeedback(null);
     try {
-      const created = await managerService.createAssignments(buildInput());
+      const created = await managerService.createAssignments(
+        selectedBranchId,
+        buildInput()
+      );
       setFeedback(
         `Scheduled ${created.length} ${shiftType} shift record(s) without conflicts.`
       );
@@ -161,9 +175,10 @@ export function WaiterAssignmentsManager() {
     assignment: WaiterAssignment,
     nextShift: ShiftType
   ) => {
+    if (!selectedBranchId) return;
     setErrorMsg(null);
     try {
-      await managerService.updateAssignment(assignment.id, {
+      await managerService.updateAssignment(selectedBranchId, assignment.id, {
         shiftType: nextShift,
       });
       setFeedback(`Updated shift on ${assignment.date} to ${nextShift}.`);
@@ -176,8 +191,8 @@ export function WaiterAssignmentsManager() {
   };
 
   const handleCancelConfirm = async () => {
-    if (!cancelTarget) return;
-    await managerService.cancelAssignment(cancelTarget.id);
+    if (!cancelTarget || !selectedBranchId) return;
+    await managerService.cancelAssignment(selectedBranchId, cancelTarget.id);
     setFeedback(`Cancelled shift on ${cancelTarget.date}.`);
     setCancelTarget(null);
     await loadData();

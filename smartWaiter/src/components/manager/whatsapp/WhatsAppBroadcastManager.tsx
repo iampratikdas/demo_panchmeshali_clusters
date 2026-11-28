@@ -17,6 +17,7 @@ import {
   ManagerStatCard,
   ManagerStatusBadge,
 } from "@/components/manager/common/ManagerUI";
+import { useBranch } from "@/components/manager/providers/BranchProvider";
 import { Button } from "@/components/ui/Button";
 import { WHATSAPP_TEMPLATES } from "@/lib/mock/manager-data";
 import { subscribeSharedStore } from "@/lib/mock/shared-store";
@@ -35,6 +36,7 @@ import type {
 
 export function WhatsAppBroadcastManager() {
   const managerService = useMemo(() => getManagerService(), []);
+  const { selectedBranchId } = useBranch();
   const [campaigns, setCampaigns] = useState<WhatsAppCampaign[]>([]);
   const [audiences, setAudiences] = useState<WhatsAppAudience[]>([]);
   const [events, setEvents] = useState<RestaurantEvent[]>([]);
@@ -65,13 +67,17 @@ export function WhatsAppBroadcastManager() {
   const [isSimulating, setIsSimulating] = useState(false);
 
   const loadWhatsApp = useCallback(async () => {
-    const res = await managerService.listWhatsAppState();
+    if (!selectedBranchId) return;
+    const res = await managerService.listWhatsAppState(selectedBranchId);
     setCampaigns(res.campaigns);
     setAudiences(res.audiences);
     setEvents(res.events);
     setSampleCustomerName(res.sampleCustomerName);
     setRestaurantName(res.restaurantName);
-  }, [managerService]);
+    setLinkedEventId((prev) =>
+      res.events.some((e) => e.id === prev) ? prev : res.events[0]?.id ?? ""
+    );
+  }, [managerService, selectedBranchId]);
 
   useEffect(() => {
     void Promise.resolve().then(loadWhatsApp);
@@ -113,10 +119,12 @@ export function WhatsAppBroadcastManager() {
   ]);
 
   const handleSave = async (targetStatus: "Draft" | "Scheduled") => {
+    if (!selectedBranchId) return;
     setErrorMsg(null);
     setFeedback(null);
     try {
       const saved = await managerService.saveWhatsAppCampaign(
+        selectedBranchId,
         {
           name: campaignName,
           campaignType,
@@ -140,10 +148,12 @@ export function WhatsAppBroadcastManager() {
   };
 
   const handlePrepareAndSimulate = async () => {
+    if (!selectedBranchId) return;
     setErrorMsg(null);
     setFeedback(null);
     try {
       const draft = await managerService.saveWhatsAppCampaign(
+        selectedBranchId,
         {
           name: campaignName,
           campaignType,
@@ -163,10 +173,13 @@ export function WhatsAppBroadcastManager() {
   };
 
   const handleConfirmSimulateSend = async () => {
-    if (!simulateTarget) return;
+    if (!simulateTarget || !selectedBranchId) return;
     setIsSimulating(true);
     try {
-      const sent = await managerService.simulateSendCampaign(simulateTarget.id);
+      const sent = await managerService.simulateSendCampaign(
+        selectedBranchId,
+        simulateTarget.id
+      );
       setSimulateTarget(null);
       setFeedback(
         `Demo Broadcast Complete: "${sent.name}" simulated delivery to ${sent.deliveredCount}/${sent.recipientCount} opted-in customers (0 failures).`

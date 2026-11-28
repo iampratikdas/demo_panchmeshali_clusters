@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  Armchair,
   CalendarRange,
   ClipboardList,
   IndianRupee,
@@ -17,6 +18,7 @@ import {
   ManagerPageHeader,
   ManagerStatCard,
 } from "@/components/manager/common/ManagerUI";
+import { useBranch } from "@/components/manager/providers/BranchProvider";
 import { DiningCustomersWidget } from "@/components/manager/dashboard/DiningCustomersWidget";
 import { RecentActivitiesWidget } from "@/components/manager/dashboard/RecentActivitiesWidget";
 import { RecentOrdersWidget } from "@/components/manager/dashboard/RecentOrdersWidget";
@@ -32,14 +34,16 @@ import type { ManagerDashboardSnapshot } from "@/types/manager";
 
 export function ManagerDashboardOverview() {
   const managerService = useMemo(() => getManagerService(), []);
+  const { selectedBranchId } = useBranch();
   const [snapshot, setSnapshot] = useState<ManagerDashboardSnapshot | null>(
     null
   );
 
   const loadDashboard = useCallback(async () => {
-    const data = await managerService.getDashboardSnapshot();
+    if (!selectedBranchId) return;
+    const data = await managerService.getDashboardSnapshot(selectedBranchId);
     setSnapshot(data);
-  }, [managerService]);
+  }, [managerService, selectedBranchId]);
 
   useEffect(() => {
     void Promise.resolve().then(loadDashboard);
@@ -174,6 +178,13 @@ export function ManagerDashboardOverview() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <Link
+              href="/manager/tables"
+              className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--sw-text)] hover:border-[var(--sw-border-gold)]"
+            >
+              <Armchair className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
+              Tables ({stats.availableTablesCount}/{stats.totalTablesCount} free)
+            </Link>
             <Link
               href="/manager/waiter-assignments"
               className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[var(--sw-border)] bg-[var(--sw-surface)] px-3.5 py-2 text-xs font-semibold text-[var(--sw-text)] hover:border-[var(--sw-border-gold)]"

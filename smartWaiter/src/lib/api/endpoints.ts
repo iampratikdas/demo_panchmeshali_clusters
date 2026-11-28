@@ -97,5 +97,22 @@ export const API_ENDPOINTS = {
       simulateSend: (campaignId: string) =>
         `/manager/whatsapp/campaigns/${campaignId}/simulate-send`,
     },
+    branches: {
+      list: "/manager/branches",
+      create: "/manager/branches",
+      detail: (branchId: string) => `/manager/branches/${branchId}`,
+      update: (branchId: string) => `/manager/branches/${branchId}`,
+      status: (branchId: string) => `/manager/branches/${branchId}/status`,
+    },
+    tables: {
+      list: (branchId: string) => `/manager/tables?branchId=${branchId}`,
+      create: "/manager/tables",
+      detail: (tableId: string) => `/manager/tables/${tableId}`,
+      update: (tableId: string) => `/manager/tables/${tableId}`,
+      status: (tableId: string) => `/manager/tables/${tableId}/status`,
+      archive: (tableId: string) => `/manager/tables/${tableId}`,
+      overview: (branchId: string) =>
+        `/manager/tables/overview?branchId=${branchId}`,
+    },
   },
 } as const;
