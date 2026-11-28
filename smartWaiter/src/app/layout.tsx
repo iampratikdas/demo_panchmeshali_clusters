@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { MotionConfig } from "framer-motion";
 import { AuthProvider } from "@/components/auth/AuthProvider";
+import { ThemeProvider } from "@/components/theme/ThemeProvider";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -21,10 +22,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" data-theme="dark">
       <body className="min-h-dvh bg-charcoal-950 font-sans text-cream-100 antialiased">
         <MotionConfig reducedMotion="user">
-          <AuthProvider>{children}</AuthProvider>
+          <ThemeProvider>
+            <AuthProvider>{children}</AuthProvider>
+          </ThemeProvider>
         </MotionConfig>
       </body>
     </html>

@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { getAuthService } from "@/lib/auth/auth-service";
+import { clearStoredRole } from "@/lib/auth/role-service";
 import {
   clearStoredToken,
   extractProfileFromPayload,
@@ -33,7 +34,10 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 const PUBLIC_GUEST_ROUTES = new Set(["/", "/login"]);
-const PROTECTED_ROUTES = new Set(["/dashboard"]);
+
+function isProtectedRoute(pathname: string): boolean {
+  return pathname === "/dashboard" || pathname.startsWith("/waiter");
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -117,7 +121,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    if (status === "unauthenticated" && PROTECTED_ROUTES.has(pathname)) {
+    if (status === "unauthenticated" && isProtectedRoute(pathname)) {
       router.replace("/login");
     }
   }, [status, pathname, router]);
@@ -140,6 +144,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     await authService.logout();
+    clearStoredRole();
     setUser(null);
     setExpiresAt(null);
     setSessionNotice(null);
